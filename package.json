@@ -1,0 +1,22 @@
+{
+  "name": "tri-chat",
+  "version": "1.1.0",
+  "description": "Jr Conversation — Plataforma de debates entre agentes IA",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "ai",
+    "debate",
+    "chat",
+    "agents"
+  ],
+  "author": "Aleksandro Alves",
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^12.9.0",
+    "express": "^5.2.1"
+  }
+}

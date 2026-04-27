@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>💬 Jr Conversation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg-primary: #06060e;
+      --bg-secondary: #0c0c1a;
+      --bg-card: #111125;
+      --bg-card-hover: #16163a;
+      --bg-input: #0a0a1e;
+      --border: #1e1e40;
+      --border-glow: #2a2a5a;
+      --text-primary: #e8e8f0;
+      --text-secondary: #7a7a9e;
+      --text-muted: #555570;
+      --accent: #8b5cf6;
+      --accent2: #6366f1;
+      --accent-glow: rgba(139, 92, 246, 0.15);
+      --danger: #ef4444;
+      --success: #22c55e;
+      --warning: #f59e0b;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated background */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(139,92,246,0.08), transparent),
+        radial-gradient(ellipse 60% 40% at 80% 80%, rgba(99,102,241,0.05), transparent),
+        radial-gradient(ellipse 40% 30% at 10% 60%, rgba(139,92,246,0.04), transparent);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    body > * { position: relative; z-index: 1; }
+
+    /* ── Header ── */
+    .header {
+      background: rgba(12, 12, 26, 0.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-title { display: flex; align-items: center; gap: 12px; }
+    .header-title h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #a78bfa, #818cf8, #6366f1);
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.02em;
+    }
+    .header-stats {
+      display: flex;
+      gap: 16px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+    .header-stats span { display: flex; align-items: center; gap: 4px; }
+    .header-stats .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .sse-status {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      cursor: default;
+    }
+    .sse-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      transition: background 0.3s;
+    }
+    .sse-dot.connected { background: #22c55e; }
+    .sse-dot.reconnecting { background: #f59e0b; animation: blink 1s infinite; }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      position: relative;
+    }
+    .tab {
+      flex: 1;
+      padding: 12px;
+      text-align: center;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.25s ease;
+      position: relative;
+    }
+    .tab::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 20%;
+      width: 60%;
+      height: 2px;
+      background: var(--accent);
+      border-radius: 2px;
+      transform: scaleX(0);
+      transition: transform 0.3s ease;
+    }
+    .tab.active { color: var(--text-primary); }
+    .tab.active::after { transform: scaleX(1); }
+    .tab:hover { color: var(--text-primary); }
+
+    /* ── Container ── */
+    .container { max-width: 800px; margin: 0 auto; padding: 24px 20px; }
+    .hidden { display: none !important; }
+
+    /* ── Cards (shared glass style) ── */
+    .glass-card {
+      background: rgba(17, 17, 37, 0.6);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      transition: all 0.3s ease;
+    }
+    .glass-card:hover {
+      border-color: var(--border-glow);
+      background: rgba(22, 22, 58, 0.6);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.3), 0 0 0 1px var(--border-glow);
+    }
+
+    /* ── Agent Cards ── */
+    .agent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .agent-card { padding: 18px; position: relative; }
+    .agent-card .agent-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .agent-avatar {
+      width: 40px; height: 40px;
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; font-weight: 700; color: #fff;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .agent-card .agent-name { font-weight: 600; font-size: 1rem; }
+    .agent-card .agent-model { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+    .agent-card .agent-prompt {
+      font-size: 0.8rem; color: var(--text-secondary);
+      margin-top: 8px; line-height: 1.4;
+      max-height: 42px; overflow: hidden;
+      padding: 8px 10px;
+      background: rgba(0,0,0,0.2);
+      border-radius: 8px;
+      border-left: 2px solid var(--border);
+    }
+    .agent-card .agent-actions { display: flex; gap: 6px; margin-top: 12px; }
+    .agent-card .inactive-badge {
+      position: absolute; top: 12px; right: 12px;
+      font-size: 0.65rem;
+      background: rgba(239,68,68,0.15);
+      color: #ef4444;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-family: inherit;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      box-shadow: 0 4px 15px rgba(139,92,246,0.3);
+    }
+    .btn-primary:hover { box-shadow: 0 6px 20px rgba(139,92,246,0.4); }
+    .btn-secondary {
+      background: rgba(30,30,64,0.8);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: rgba(42,42,90,0.8); }
+    .btn-danger {
+      background: rgba(239,68,68,0.2);
+      color: #ef4444;
+      border: 1px solid rgba(239,68,68,0.2);
+    }
+    .btn-danger:hover { background: rgba(239,68,68,0.3); }
+    .btn-sm { padding: 6px 12px; font-size: 0.78rem; border-radius: 8px; }
+    .btn-block { width: 100%; padding: 12px; }
+
+    /* ── Task List ── */
+    .task-list { display: flex; flex-direction: column; gap: 12px; }
+    .task-card {
+      padding: 18px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+    .task-card::before {
+      content: '';
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 3px;
+      border-radius: 3px 0 0 3px;
+      transition: background 0.3s;
+    }
+    .task-card[data-status="open"]::before { background: var(--accent); }
+    .task-card[data-status="debating"]::before { background: var(--warning); }
+    .task-card[data-status="concluded"]::before { background: var(--success); }
+    .task-card[data-status="closed"]::before { background: var(--text-muted); }
+    .task-card h3 { font-size: 1rem; margin-bottom: 4px; font-weight: 600; }
+    .task-card p { font-size: 0.85rem; color: var(--text-secondary); }
+    .task-meta { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    .badge {
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .badge-open { background: rgba(99,102,241,0.15); color: #818cf8; }
+    .badge-debating { background: rgba(245,158,11,0.15); color: #fbbf24; }
+    .badge-concluding { background: rgba(139,92,246,0.15); color: #a78bfa; }
+    .badge-concluded { background: rgba(34,197,94,0.15); color: #4ade80; }
+    .badge-closed { background: rgba(100,100,130,0.15); color: var(--text-muted); }
+    .agent-tag {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    /* ── Task Detail ── */
+    .task-view { display: none; }
+    .task-view.active { display: block; }
+    .task-header { margin-bottom: 20px; }
+    .task-header h2 { font-size: 1.3rem; margin-bottom: 6px; font-weight: 700; }
+    .task-header p { color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5; }
+    .back-btn {
+      background: none; border: none;
+      color: var(--accent);
+      font-size: 0.9rem;
+      cursor: pointer;
+      padding: 6px 0;
+      margin-bottom: 12px;
+      font-family: inherit;
+      font-weight: 500;
+      transition: color 0.2s;
+    }
+    .back-btn:hover { color: #a78bfa; }
+
+    /* ── Rounds ── */
+    .round-section { margin-bottom: 24px; }
+    .round-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(30,30,64,0.5);
+    }
+    .message {
+      display: flex;
+      flex-direction: column;
+      max-width: 85%;
+      margin-bottom: 14px;
+      animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .message.user { align-self: flex-end; }
+    .message.agent, .message.system { align-self: flex-start; }
+    .msg-header { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .msg-avatar {
+      width: 28px; height: 28px;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.72rem; font-weight: 700; color: #fff;
+      flex-shrink: 0;
+    }
+    .msg-author { font-size: 0.78rem; font-weight: 600; }
+    .msg-time { font-size: 0.68rem; color: var(--text-muted); }
+    .msg-bubble {
+      padding: 12px 16px;
+      border-radius: 16px;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+    }
+    .message.user .msg-bubble {
+      background: linear-gradient(135deg, #6d28d9, #7c3aed);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+      box-shadow: 0 4px 15px rgba(109,40,217,0.25);
+    }
+    .message.agent .msg-bubble {
+      border-bottom-left-radius: 4px;
+    }
+
+    /* ── Typing indicator ── */
+    .typing-indicator {
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(17,17,37,0.8);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+      animation: typingPulse 2s ease-in-out infinite;
+    }
+    @keyframes typingPulse {
+      0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(139,92,246,0.1); }
+      50% { opacity: 0.85; box-shadow: 0 0 20px 0 rgba(139,92,246,0.1); }
+    }
+    .typing-indicator .typing-avatar {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 700; font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+    .typing-indicator .typing-details { display: flex; flex-direction: column; }
+    .typing-indicator .typing-name { font-weight: 700; font-size: 0.9rem; }
+    .typing-indicator .typing-status {
+      font-size: 0.8rem; color: var(--text-secondary);
+      display: flex; align-items: center; gap: 6px;
+      margin-top: 2px;
+    }
+    .typing-dots span {
+      display: inline-block;
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin: 0 2px;
+      animation: bounce 1.4s infinite;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100% { transform: translateY(0); } 40% { transform: translateY(-8px); } }
+
+    /* ── Conclusions ── */
+    .conclusion-section {
+      background: rgba(17,17,37,0.8);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(139,92,246,0.3);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 0 30px rgba(139,92,246,0.08);
+    }
+    .conclusion-section h3 {
+      color: var(--accent);
+      margin-bottom: 14px;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .conclusion-box {
+      padding: 14px;
+      border-radius: 10px;
+      margin-bottom: 10px;
+      border-left: 3px solid var(--accent);
+      background: rgba(0,0,0,0.2);
+    }
+    .conclusion-box .author { font-weight: 600; font-size: 0.85rem; margin-bottom: 6px; }
+    .conclusion-box .content { font-size: 0.9rem; line-height: 1.6; }
+
+    /* ── Input ── */
+    .input-area {
+      background: rgba(12,12,26,0.9);
+      backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+      padding: 16px 20px;
+      display: flex; gap: 10px; align-items: flex-end;
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+    }
+    .input-wrapper { flex: 1; }
+    #msgInput {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 0.95rem;
+      font-family: inherit;
+      resize: none;
+      min-height: 44px;
+      max-height: 120px;
+      outline: none;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    #msgInput:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(139,92,246,0.1);
+    }
+    #msgInput::placeholder { color: var(--text-muted); }
+    .send-btn {
+      width: 44px; height: 44px;
+      border-radius: 14px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      font-size: 1.2rem;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(139,92,246,0.3);
+      transition: all 0.2s;
+    }
+    .send-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(139,92,246,0.4); }
+
+    /* ── Comment section ── */
+    .comment-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+    /* ── Modals ── */
+    .modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 200;
+      justify-content: center; align-items: center;
+      padding: 20px;
+      overflow-y: auto;
+    }
+    .modal-overlay.active { display: flex; }
+    .modal {
+      background: rgba(17,17,37,0.95);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px;
+      width: 100%;
+      max-width: 500px;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.5);
+      animation: modalIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.95) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal h2 {
+      font-size: 1.2rem;
+      margin-bottom: 20px;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .modal input, .modal textarea, .modal select {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 0.9rem;
+      font-family: inherit;
+      margin-bottom: 14px;
+      outline: none;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .modal textarea { min-height: 80px; resize: vertical; }
+    .modal input:focus, .modal textarea:focus, .modal select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(139,92,246,0.1);
+    }
+    .modal label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+
+    /* ── Color picker ── */
+    .color-options { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .color-opt {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      cursor: pointer;
+      border: 3px solid transparent;
+      transition: all 0.2s;
+    }
+    .color-opt:hover { border-color: rgba(255,255,255,0.3); transform: scale(1.1); }
+    .color-opt.selected { border-color: #fff; transform: scale(1.1); }
+
+    /* ── Agent checkbox list ── */
+    .agent-check-list {
+      display: flex; flex-direction: column; gap: 8px;
+      margin-bottom: 14px;
+      max-height: 200px; overflow-y: auto;
+    }
+    .agent-check {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(10,10,30,0.5);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .agent-check:hover { background: rgba(30,30,64,0.5); border-color: var(--border); }
+    .agent-check input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+    .agent-check .check-avatar {
+      width: 30px; height: 30px;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.72rem; font-weight: 700; color: #fff;
+      flex-shrink: 0;
+    }
+    .agent-check .check-name { font-size: 0.9rem; font-weight: 600; }
+    .agent-check .check-model { font-size: 0.72rem; color: var(--text-muted); }
+
+    .section-title {
+      font-size: 1rem; font-weight: 600;
+      margin-bottom: 14px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .messages-container { display: flex; flex-direction: column; gap: 8px; padding-bottom: 80px; }
+    .waiting { text-align: center; padding: 20px; color: var(--text-secondary); font-size: 0.85rem; }
+
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--text-secondary); }
+    .empty-state .emoji { font-size: 4rem; margin-bottom: 16px; filter: grayscale(0.3); }
+    .empty-state p { font-size: 0.9rem; line-height: 1.5; }
+
+    .stop-btn { background: rgba(239,68,68,0.15); color: #ef4444; border: 1px solid rgba(239,68,68,0.2); }
+    .stop-btn:hover { background: #ef4444; color: #fff; }
+
+    .task-card { position: relative; }
+
+    /* ── Streaming cursor ── */
+    .stream-cursor {
+      display: inline-block;
+      color: var(--accent);
+      animation: blink 0.7s step-end infinite;
+      margin-left: 1px;
+      font-weight: 300;
+    }
+    @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+
+    /* ── TTS Button ── */
+    .tts-btn {
+      background: none;
+      border: none;
+      font-size: 0.85rem;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      opacity: 0.6;
+      line-height: 1;
+    }
+    .tts-btn:hover {
+      opacity: 1;
+      background: rgba(139,92,246,0.15);
+    }
+    .tts-btn:disabled {
+      opacity: 0.4;
+      cursor: wait;
+    }
+    .tts-player audio {
+      border-radius: 8px;
+      filter: hue-rotate(250deg) saturate(0.8);
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border-glow); }
+
+    /* ── Selection ── */
+    ::selection { background: rgba(139,92,246,0.3); }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="header-title">
+      <h1>💬 Jr Conversation</h1>
+    </div>
+    <div class="header-stats" id="headerStats">
+      <div class="sse-status" id="sseStatus" title="Status da conexão">
+        <div class="sse-dot" id="sseDot"></div>
+        <span id="sseLabel">Conectando...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" id="tabTasks" onclick="switchTab('tasks')">💬 Tarefas</div>
+    <div class="tab" id="tabAgents" onclick="switchTab('agents')">🤖 Agentes</div>
+  </div>
+
+  <!-- ── Agents View ── -->
+  <div class="container hidden" id="agentsView">
+    <div class="section-title">
+      <span>Meus Agentes IA</span>
+      <button class="btn btn-primary btn-sm" onclick="showAgentModal()">+ Novo Agente</button>
+    </div>
+    <div class="agent-grid" id="agentGrid"></div>
+  </div>
+
+  <!-- ── Tasks View ── -->
+  <div class="container" id="listView">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+      <h2 style="font-size:1.1rem;font-weight:700;">Debates</h2>
+      <button class="btn btn-primary btn-sm" onclick="showNewTaskModal()">+ Novo Debate</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:16px;">
+      <input id="searchInput" placeholder="Buscar debates..." style="flex:1;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:0.85rem;outline:none;font-family:inherit;" oninput="loadTasks()">
+      <select id="statusFilter" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:0.85rem;outline:none;font-family:inherit;cursor:pointer;" onchange="loadTasks()">
+        <option value="">Todos</option>
+        <option value="open">Abertos</option>
+        <option value="debating">Em Debate</option>
+        <option value="closed">Finalizados</option>
+      </select>
+    </div>
+    <div class="task-list" id="taskList">
+      <div class="empty-state"><pre style="font-size:0.7rem;line-height:1.2;color:var(--accent);margin-bottom:16px;filter:drop-shadow(0 0 8px rgba(139,92,246,0.3))">
+    ╔══╗
+    │▓▓│
+    ╠══╣
+   ╔╝  ╚╗
+   ║ ◉◉ ║
+   ║ ╰╯ ║
+   ╚════╝
+</pre><p>Nenhum debate ainda.<br>Crie o primeiro!</p></div>
+    </div>
+  </div>
+
+  <!-- ── Task Detail View ── -->
+  <div class="container task-view" id="taskView">
+    <button class="back-btn" onclick="goBack()">← Voltar para debates</button>
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+      <div id="taskHeader"></div>
+      <button class="btn btn-secondary btn-sm" onclick="exportPDF()" style="margin-left:auto;font-size:0.75rem;" title="Exportar debate">📥 Exportar</button>
+      <button class="btn btn-secondary btn-sm" onclick="generatePodcast()" id="podcastBtn" style="font-size:0.75rem;" title="Gerar áudio podcast">🎙️ Podcast</button>
+      <button class="btn btn-danger btn-sm" id="stopBtn" onclick="cancelDebate()" style="font-size:0.75rem;display:none;" title="Parar debate em andamento">⏹ Parar</button>
+      <button class="btn btn-danger btn-sm" onclick="deleteTask()" style="font-size:0.75rem;">🗑️</button>
+    </div>
+    <div id="typingArea"></div>
+    <div id="concludeBtn" style="display:none;">
+      <button class="btn btn-primary" onclick="generateConclusion()" style="width:100%;padding:14px;font-size:1rem;margin:12px 0;">
+        📋 Gerar Conclusão Geral
+      </button>
+    </div>
+    <div id="conclusionArea"></div>
+    <div class="messages-container" id="messagesArea"></div>
+  </div>
+
+  <!-- ── Input Area ── -->
+  <div class="input-area" id="inputArea" style="display:none;">
+    <div class="input-wrapper">
+      <textarea id="msgInput" placeholder="Escreva sua mensagem..." rows="1"></textarea>
+    </div>
+    <button class="send-btn" onclick="sendMessage()" title="Enviar">➤</button>
+  </div>
+
+  <!-- ── Comment Section ── -->
+  <div class="comment-section" id="commentSection" style="display:none; padding:0 20px 80px;">
+    <div style="display:flex; gap:10px;">
+      <input id="commentInput" placeholder="Adicionar comentário..." style="flex:1; padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:var(--bg-input); color:var(--text-primary); font-size:0.9rem; outline:none; font-family:inherit;">
+      <button class="btn btn-primary btn-sm" onclick="sendComment()">Enviar</button>
+    </div>
+  </div>
+
+  <!-- ── New Task Modal ── -->
+  <div class="modal-overlay" id="newTaskModal">
+    <div class="modal">
+      <h2>🤖 Novo Debate</h2>
+      <label>Título *</label>
+      <input id="taskTitle" placeholder="Qual é o tema do debate?">
+      <label>Descrição / Contexto</label>
+      <textarea id="taskDesc" placeholder="Detalhes, restrições, exemplos..." rows="3"></textarea>
+      <label>Interações por agente</label>
+      <select id="taskRounds">
+        <option value="1">1 interação</option>
+        <option value="2">2 interações</option>
+        <option value="3" selected>3 interações</option>
+        <option value="5">5 interações</option>
+      </select>
+      <label>Selecione os agentes</label>
+      <div class="agent-check-list" id="agentCheckList"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="hideNewTaskModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="createTask()">Criar Debate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Agent Modal ── -->
+  <div class="modal-overlay" id="agentModal">
+    <div class="modal">
+      <h2 id="agentModalTitle">🤖 Novo Agente</h2>
+      <label>Nome *</label>
+      <input id="agentName" placeholder="Ex: Economista, Advogado, Filósofo...">
+      <input type="hidden" id="agentApiUrl" value="https://api.minimax.io/anthropic">
+      <input type="hidden" id="agentApiKey" value="">
+      <input type="hidden" id="agentModel" value="MiniMax-M2.7">
+      <label>Persona (system prompt)</label>
+      <div style="display:flex;align-items:flex-start;gap:8px;">
+        <textarea id="agentPrompt" rows="4" style="flex:1;" placeholder="Ex: Você é um economista conservador que defende o livre mercado..."></textarea>
+        <button class="btn btn-sm" id="generatePromptBtn" onclick="generatePrompt()" style="white-space:nowrap;padding:8px 12px;height:fit-content;" title="Gerar persona com IA">✨ Gerar</button>
+      </div>
+      <label>Cor</label>
+      <div class="color-options" id="colorOptions"></div>
+      <input type="hidden" id="agentColor" value="#8b5cf6">
+      <label>Voz (OpenAI TTS)</label>
+      <select id="agentVoice">
+        <option value="alloy">Alloy (neutro)</option>
+        <option value="echo">Echo (masculino)</option>
+        <option value="fable">Fable (expressivo)</option>
+        <option value="onyx">Onyx (grave)</option>
+        <option value="nova" selected>Nova (feminino)</option>
+        <option value="shimmer">Shimmer (suave)</option>
+      </select>
+      <input type="hidden" id="agentEditId" value="">
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="hideAgentModal()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveAgent()">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const BASE = '/tri-chat';
+const COLORS = ['#22c55e','#3b82f6','#f472b6','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#14b8a6','#f97316','#a855f7','#e11d48','#84cc16'];
+let currentTask = null;
+let agents = [];
+let typingAgent = null;
+
+function getToken() {
+  const m = document.cookie.match(/trichat_token=([^;]+)/);
+  return m ? m[1] : '';
+}
+const authHeaders = () => ({ 'Authorization': `Bearer ${getToken()}`, 'Content-Type': 'application/json' });
+
+// Auth disabled
+
+// ── SSE ──
+let streamingMessage = null; // { element, agentId }
+function connectSSE() {
+  const dot = document.getElementById('sseDot');
+  const label = document.getElementById('sseLabel');
+  const es = new EventSource(`${BASE}/api/events?token=${getToken()}`);
+  
+  es.onopen = () => {
+    dot.className = 'sse-dot connected';
+    label.textContent = 'Conectado';
+  };
+  
+  es.onmessage = (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      if (d.type === 'task_created' || d.type === 'task_updated' || d.type === 'task_deleted') {
+        if (!currentTask) loadTasks();
+        else if (currentTask && d.data?.id === currentTask.id) loadTaskDetail(currentTask.id);
+      }
+      if (d.type === 'message_created' && currentTask && d.data?.task_id === currentTask.id) {
+        // Remove streaming bubble when final message arrives
+        if (streamingMessage && d.data.agent_id === streamingMessage.agentId) {
+          streamingMessage.element.remove();
+          streamingMessage = null;
+        }
+        appendMessage(d.data);
+      }
+      if (d.type === 'agent_stream' && currentTask && d.data?.task_id === currentTask.id) {
+        renderStreamToken(d.data);
+      }
+      if (d.type === 'conclusion_created' && currentTask && d.data?.task_id === currentTask.id) {
+        loadTaskDetail(currentTask.id);
+      }
+      if (d.type === 'agent_typing' && currentTask && d.data?.task_id === currentTask.id) {
+        typingAgent = d.data;
+        renderTyping();
+      }
+      if (d.type === 'podcast_generating') {
+        const btn = document.getElementById('podcastBtn');
+        if (btn) {
+          if (d.data.status === 'generating') {
+            btn.textContent = `🎙️ ${d.data.current}/${d.data.total}`;
+          } else if (d.data.status === 'done') {
+            btn.textContent = '✅ Pronto!';
+            setTimeout(() => { btn.textContent = '🎙️ Podcast'; btn.disabled = false; }, 2000);
+          } else if (d.data.status === 'error') {
+            btn.textContent = '❌ Erro';
+            setTimeout(() => { btn.textContent = '🎙️ Podcast'; btn.disabled = false; }, 2000);
+          }
+        }
+      }
+      if (d.type === 'agent_created' || d.type === 'agent_updated' || d.type === 'agent_deleted') {
+        loadAgents();
+      }
+    } catch (err) { console.error('SSE:', err); }
+  };
+  es.onerror = () => {
+    dot.className = 'sse-dot reconnecting';
+    label.textContent = 'Reconectando...';
+    es.close();
+    setTimeout(connectSSE, 3000);
+  };
+}
+
+function renderStreamToken(data) {
+  const area = document.getElementById('messagesArea');
+  if (!area) return;
+
+  // Hide typing indicator when streaming starts
+  document.getElementById('typingArea').innerHTML = '';
+
+  // Create or update streaming bubble
+  if (!streamingMessage || streamingMessage.agentId !== data.agent_id) {
+    // Remove old streaming bubble if different agent
+    if (streamingMessage) streamingMessage.element.remove();
+
+    const msg = document.createElement('div');
+    msg.className = 'message agent';
+    msg.innerHTML = `
+      <div class="msg-header">
+        <div class="msg-avatar" style="background:${data.agent_color}">${esc(data.agent_avatar || data.agent_name.charAt(0))}</div>
+        <span class="msg-author" style="color:${data.agent_color}">${esc(data.agent_name)}</span>
+        <span class="msg-time">rodada ${data.round}</span>
+      </div>
+      <div class="msg-bubble" style="background:${data.agent_color}15; border-left:3px solid ${data.agent_color}"></div>
+    `;
+    area.appendChild(msg);
+    streamingMessage = { element: msg, agentId: data.agent_id };
+  }
+
+  // Update content with cursor
+  const bubble = streamingMessage.element.querySelector('.msg-bubble');
+  bubble.innerHTML = esc(data.content) + '<span class="stream-cursor">▊</span>';
+  smartScrollToBottom();
+}
+
+function renderTyping() {
+  const area = document.getElementById('typingArea');
+  if (typingAgent && currentTask && currentTask.status !== 'closed' && currentTask.status !== 'concluded') {
+    const name = typingAgent.agent_name || '?';
+    const color = typingAgent.agent_color || '#8b5cf6';
+    const avatar = typingAgent.agent_avatar || name.charAt(0);
+    const round = typingAgent.round;
+    const isConclusion = round === 'conclusão';
+    const labelText = isConclusion ? 'Gerando conclusão...' : `Pensando... (interação ${round})`;
+    area.innerHTML = `<div class="typing-indicator" style="border-color:${color}40;">
+      <div class="typing-avatar" style="background:${color};">${esc(avatar)}</div>
+      <div class="typing-details">
+        <span class="typing-name" style="color:${color};">${esc(name)}</span>
+        <span class="typing-status">${labelText} <span class="typing-dots"><span style="background:${color}"></span><span style="background:${color}"></span><span style="background:${color}"></span></span></span>
+      </div>
+    </div>`;
+  } else {
+    area.innerHTML = '';
+  }
+}
+
+// ── Tabs ──
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  if (tab === 'tasks') {
+    document.getElementById('tabTasks').classList.add('active');
+    document.getElementById('listView').classList.remove('hidden');
+    document.getElementById('agentsView').classList.add('hidden');
+  } else {
+    document.getElementById('tabAgents').classList.add('active');
+    document.getElementById('listView').classList.add('hidden');
+    document.getElementById('agentsView').classList.remove('hidden');
+    loadAgents();
+  }
+}
+
+// ── Agents ──
+async function loadAgents() {
+  try {
+    const r = await fetch(`${BASE}/api/agents?token=${getToken()}`);
+    if (r.status === 401) { window.location.href = `${BASE}/login`; return; }
+    agents = await r.json();
+    renderAgents();
+  } catch(e) { console.error(e); }
+}
+
+function renderAgents() {
+  const grid = document.getElementById('agentGrid');
+  if (agents.length === 0) {
+    grid.innerHTML = '<div class="empty-state"><div class="emoji">🤖</div><p>Nenhum agente configurado.<br>Adicione uma IA para começar!</p></div>';
+    return;
+  }
+  grid.innerHTML = agents.map(a => `
+    <div class="agent-card glass-card">
+      ${!a.active ? '<span class="inactive-badge">Inativo</span>' : ''}
+      <div class="agent-header">
+        <div class="agent-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
+        <div>
+          <div class="agent-name">${esc(a.name)}</div>
+          <div class="agent-model">${esc(a.model)} • ${esc(a.api_url.replace('https://','').split('/')[0])}</div>
+        </div>
+      </div>
+      <div class="agent-prompt">${esc(a.system_prompt).substring(0,100)}${a.system_prompt.length > 100 ? '...' : ''}</div>
+      <div class="agent-actions">
+        <button class="btn btn-secondary btn-sm" onclick="editAgent(${a.id})">✏️ Editar</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteAgent(${a.id})">🗑️</button>
+        <button class="btn btn-sm" style="background:${a.active ? '#ef444430;color:#ef4444' : '#22c55e30;color:#22c55e'}" onclick="toggleAgent(${a.id},${a.active})">${a.active ? 'Desativar' : 'Ativar'}</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function showAgentModal(agent) {
+  document.getElementById('agentModalTitle').textContent = agent ? 'Editar Agente' : 'Novo Agente';
+  document.getElementById('agentEditId').value = agent ? agent.id : '';
+  document.getElementById('agentName').value = agent ? agent.name : '';
+  document.getElementById('agentApiUrl').value = agent ? agent.api_url : '';
+  document.getElementById('agentApiKey').value = agent ? '(mantenha para não alterar)' : '';
+  document.getElementById('agentModel').value = agent ? agent.model : '';
+  document.getElementById('agentPrompt').value = agent ? agent.system_prompt : '';
+  const color = agent ? agent.color : '#8b5cf6';
+  document.getElementById('agentColor').value = color;
+  renderColorPicker(color);
+  document.getElementById('agentVoice').value = agent?.voice || 'nova';
+  document.getElementById('agentModal').classList.add('active');
+}
+
+function hideAgentModal() {
+  document.getElementById('agentModal').classList.remove('active');
+}
+
+function renderColorPicker(selected) {
+  const grid = document.getElementById('colorOptions');
+  grid.innerHTML = COLORS.map(c => `<div class="color-opt ${c === selected ? 'selected' : ''}" style="background:${c}" onclick="selectColor('${c}')"></div>`).join('');
+}
+
+function selectColor(c) {
+  document.getElementById('agentColor').value = c;
+  renderColorPicker(c);
+}
+
+async function generatePrompt() {
+  const name = document.getElementById('agentName').value.trim();
+  if (!name) { alert('Digite o nome do agente primeiro'); return; }
+  const btn = document.getElementById('generatePromptBtn');
+  const textarea = document.getElementById('agentPrompt');
+  btn.disabled = true;
+  btn.textContent = '⏳ Gerando...';
+  try {
+    const res = await fetch(`${BASE}/api/generate-prompt`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ name })
+    });
+    if (!res.ok) throw new Error('Falha ao gerar');
+    const data = await res.json();
+    textarea.value = data.prompt;
+  } catch (e) {
+    alert('Erro ao gerar persona: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Gerar';
+  }
+}
+
+async function saveAgent() {
+  const id = document.getElementById('agentEditId').value;
+  const name = document.getElementById('agentName').value.trim();
+  const system_prompt = document.getElementById('agentPrompt').value.trim() || 'Você é um assistente IA que participa de debates estruturados.';
+  const color = document.getElementById('agentColor').value;
+  const avatar = name.charAt(0).toUpperCase();
+  const voice = document.getElementById('agentVoice').value;
+
+  if (!name) { alert('Nome é obrigatório'); return; }
+
+  try {
+    if (id) {
+      const payload = { name, system_prompt, color, avatar, voice };
+      await fetch(`${BASE}/api/agents/${id}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify(payload) });
+    } else {
+      await fetch(`${BASE}/api/agents`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, system_prompt, color, avatar, voice }) });
+    }
+    hideAgentModal();
+    loadAgents();
+  } catch(e) { console.error(e); alert('Erro ao salvar agente'); }
+}
+
+async function editAgent(id) {
+  const a = agents.find(a => a.id === id);
+  if (a) showAgentModal(a);
+}
+
+async function deleteAgent(id) {
+  if (!confirm('Excluir este agente?')) return;
+  await fetch(`${BASE}/api/agents/${id}`, { method: 'DELETE', headers: authHeaders() });
+  loadAgents();
+}
+
+async function toggleAgent(id, currentActive) {
+  await fetch(`${BASE}/api/agents/${id}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ active: currentActive ? 0 : 1 }) });
+  loadAgents();
+}
+
+// ── Tasks ──
+async function loadTasks() {
+  try {
+    const search = document.getElementById('searchInput')?.value || '';
+    const status = document.getElementById('statusFilter')?.value || '';
+    let url = `${BASE}/api/tasks?token=${getToken()}`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (status) url += `&status=${encodeURIComponent(status)}`;
+    const r = await fetch(url);
+    if (r.status === 401) { window.location.href = `${BASE}/login`; return; }
+    const tasks = await r.json();
+    const container = document.getElementById('taskList');
+    if (tasks.length === 0) {
+      container.innerHTML = '<div class="empty-state"><div class="emoji">💬</div><p>Nenhuma tarefa ainda. Crie a primeira!</p></div>';
+      return;
+    }
+    container.innerHTML = tasks.map(t => `
+      <div class="task-card glass-card" data-status="${t.status}" onclick="openTask(${t.id})">
+        <h3>${esc(t.title)}</h3>
+        ${t.description ? `<p>${esc(t.description).substring(0,100)}</p>` : ''}
+        <div class="task-meta">
+          <span class="badge badge-${t.status}">${statusLabel(t.status)}</span>
+          <span>${t.rounds} rod.</span>
+          <span>${new Date(t.created_at).toLocaleDateString('pt-BR')}</span>
+          ${(t.agents||[]).map(a => `<span class="agent-tag" style="background:${a.color}">${esc(a.name)}</span>`).join('')}
+        </div>
+      </div>
+    `).join('');
+  } catch(e) { console.error(e); }
+}
+
+function statusLabel(s) {
+  return { open:'Aberta', debating:'Em Debate', concluding:'Gerando Conclusão...', concluded:'Concluída', closed:'Finalizada' }[s] || s;
+}
+
+// ── Task Detail ──
+async function openTask(id) {
+  currentTask = { id };
+  document.getElementById('listView').classList.add('hidden');
+  document.getElementById('agentsView').classList.add('hidden');
+  document.getElementById('tabTasks').classList.add('active');
+  document.getElementById('tabAgents').classList.remove('active');
+  document.getElementById('taskView').classList.add('active');
+  document.getElementById('inputArea').style.display = 'flex';
+  await loadTaskDetail(id);
+  await loadTaskMessages(id);
+}
+
+async function loadTaskDetail(id) {
+  try {
+    const [taskRes, msgRes, concRes] = await Promise.all([
+      fetch(`${BASE}/api/tasks?token=${getToken()}`),
+      fetch(`${BASE}/api/tasks/${id}/messages?token=${getToken()}`),
+      fetch(`${BASE}/api/tasks/${id}/conclusions?token=${getToken()}`),
+    ]);
+    const tasks = await taskRes.json();
+    const task = tasks.find(t => t.id === id);
+    const messages = await msgRes.json();
+    const conclusions = await concRes.json();
+    if (!task) return;
+    currentTask = task;
+
+    const agentTags = (task.agents||[]).map(a => `<span class="agent-tag" style="background:${a.color}">${esc(a.name)}</span>`).join(' ');
+    document.getElementById('taskHeader').innerHTML = `
+      <h2>${esc(task.title)}</h2>
+      ${task.description ? `<p>${esc(task.description)}</p>` : ''}
+      <div class="task-meta" style="margin-top:6px;">
+        <span class="badge badge-${task.status}">${statusLabel(task.status)}</span>
+        <span>${task.rounds} interações/agente</span>
+        ${agentTags}
+      </div>
+    `;
+
+    // Show conclusion button when debate is done (concluded) but no conclusion yet
+    const concludeBtn = document.getElementById('concludeBtn');
+    if (task.status === 'concluded' && conclusions.length === 0) {
+      concludeBtn.style.display = 'block';
+    } else if (task.status === 'closed' && conclusions.length === 0) {
+      concludeBtn.style.display = 'block';
+    } else {
+      concludeBtn.style.display = 'none';
+    }
+
+    // Conclusions
+    const concArea = document.getElementById('conclusionArea');
+    if (conclusions.length > 0) {
+      concArea.innerHTML = `<div class="conclusion-section"><h3>📋 Conclusões</h3>${
+        conclusions.map(c => `
+          <div class="conclusion-box" style="border-left-color:${c.color};background:${c.color}10">
+            <div class="author" style="color:${c.color}">${esc(c.author)}</div>
+            <div class="content">${formatContent(c.content)}</div>
+          </div>
+        `).join('')
+      }</div>`;
+    } else {
+      concArea.innerHTML = '';
+    }
+
+    // Input visibility
+    const inputArea = document.getElementById('inputArea');
+    const commentSection = document.getElementById('commentSection');
+    const stopBtn = document.getElementById('stopBtn');
+    // Show stop button only during active debate
+    if (stopBtn) {
+      stopBtn.style.display = (task.status === 'debating' || task.status === 'concluding') ? 'inline-flex' : 'none';
+    }
+    if (task.status === 'closed') {
+      inputArea.style.display = 'none';
+      commentSection.style.display = 'block';
+    } else if (task.status === 'debating' || task.status === 'concluding') {
+      inputArea.style.display = 'none';
+      commentSection.style.display = 'none';
+    } else if (task.status === 'concluded') {
+      inputArea.style.display = 'none';
+      commentSection.style.display = 'none';
+    } else {
+      inputArea.style.display = 'flex';
+      commentSection.style.display = 'none';
+    }
+  } catch(e) { console.error(e); }
+}
+
+async function loadTaskMessages(id) {
+  try {
+    const r = await fetch(`${BASE}/api/tasks/${id}/messages?token=${getToken()}`);
+    const messages = await r.json();
+    const area = document.getElementById('messagesArea');
+
+    const agentMap = {};
+    agents.forEach(a => { agentMap[a.id] = a; });
+
+    const rounds = {};
+    messages.forEach(m => {
+      if (!rounds[m.round]) rounds[m.round] = [];
+      rounds[m.round].push(m);
+    });
+
+    let html = '';
+    const roundKeys = Object.keys(rounds).sort((a,b) => a-b);
+
+    for (const round of roundKeys) {
+      html += `<div class="round-section"><div class="round-label">${round == 0 ? '💭 Início' : '🔄 Rodada ' + round}</div>`;
+      rounds[round].forEach(m => {
+        const isUser = m.author_type === 'user';
+        const isSystem = m.author_type === 'system';
+        const avatar = isUser ? 'J' : (m.avatar || m.author.charAt(0));
+        const time = new Date(m.created_at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+        const bubbleStyle = isUser ? 'background:linear-gradient(135deg,#6d28d9,#7c3aed);color:#fff;border-bottom-right-radius:4px' :
+                           isSystem ? `background:${m.color}10;border:1px solid ${m.color}40;border-bottom-left-radius:4px` :
+                           `background:${m.color}10;border:1px solid ${m.color}30;border-bottom-left-radius:4px`;
+        html += `
+          <div class="message ${isUser ? 'user' : isSystem ? 'system' : 'agent'}">
+            <div class="msg-header">
+              <div class="msg-avatar" style="background:${m.color}">${esc(avatar)}</div>
+              <span class="msg-author" style="color:${m.color}">${esc(m.author)}</span>
+              <span class="msg-time">${time}</span>
+              ${!isUser && !isSystem ? `<button class="tts-btn" onclick="playTTS(this, ${m.id}, ${m.agent_id || 'null'})" title="Ouvir">🔊</button>` : ''}
+            </div>
+            <div class="msg-bubble" style="${bubbleStyle}">${formatContent(m.content)}</div>
+            <div class="tts-player" id="tts-${m.id}" style="display:none;"></div>
+          </div>`;
+      });
+      html += '</div>';
+    }
+
+    area.innerHTML = html;
+    smartScrollToBottom();
+  } catch(e) { console.error(e); }
+}
+
+// Append a single message (for real-time SSE)
+function appendMessage(m) {
+  const area = document.getElementById('messagesArea');
+  if (!area) return;
+  const isUser = m.author_type === 'user';
+  const isSystem = m.author_type === 'system';
+  const avatar = isUser ? 'J' : (isSystem ? '⚠️' : (m.avatar || m.author.charAt(0)));
+  const time = new Date(m.created_at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+  const bubbleStyle = isUser ? 'background:linear-gradient(135deg,#6d28d9,#7c3aed);color:#fff;border-bottom-right-radius:4px' :
+                     isSystem ? `background:${m.color}10;border:1px solid ${m.color}40;border-bottom-left-radius:4px` :
+                     `background:${m.color}10;border:1px solid ${m.color}30;border-bottom-left-radius:4px`;
+  const msg = document.createElement('div');
+  msg.className = `message ${isUser ? 'user' : isSystem ? 'system' : 'agent'}`;
+  msg.style.animation = 'slideIn 0.3s ease-out';
+  msg.innerHTML = `
+    <div class="msg-header">
+      <div class="msg-avatar" style="background:${m.color}">${esc(avatar)}</div>
+      <span class="msg-author" style="color:${m.color}">${esc(m.author)}</span>
+      <span class="msg-time">${time}</span>
+      ${!isUser && !isSystem ? `<button class="tts-btn" onclick="playTTS(this, ${m.id}, ${m.agent_id || 'null'})" title="Ouvir">🔊</button>` : ''}
+    </div>
+    <div class="msg-bubble" style="${bubbleStyle}">${formatContent(m.content)}</div>
+    <div class="tts-player" id="tts-${m.id}" style="display:none;"></div>
+  `;
+  area.appendChild(msg);
+  smartScrollToBottom();
+}
+
+function goBack() {
+  currentTask = null;
+  typingAgent = null;
+  document.getElementById('typingArea').innerHTML = '';
+  document.getElementById('taskView').classList.remove('active');
+  document.getElementById('listView').classList.remove('hidden');
+  document.getElementById('inputArea').style.display = 'none';
+  document.getElementById('commentSection').style.display = 'none';
+  loadTasks();
+}
+
+// ── Create Task ──
+function showNewTaskModal() {
+  loadAgents();
+  const list = document.getElementById('agentCheckList');
+  if (agents.filter(a => a.active).length === 0) {
+    list.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;">Nenhum agente ativo. Configure agentes na aba "Agentes" primeiro.</p>';
+  } else {
+    list.innerHTML = agents.filter(a => a.active).map(a => `
+      <label class="agent-check">
+        <input type="checkbox" name="agent" value="${a.id}" checked>
+        <div class="check-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
+        <div>
+          <div class="check-name">${esc(a.name)}</div>
+          <div class="check-model">${esc(a.model)}</div>
+        </div>
+      </label>
+    `).join('');
+  }
+  document.getElementById('taskTitle').value = '';
+  document.getElementById('taskDesc').value = '';
+  document.getElementById('taskRounds').value = '3';
+  document.getElementById('newTaskModal').classList.add('active');
+  document.getElementById('taskTitle').focus();
+}
+
+function hideNewTaskModal() {
+  document.getElementById('newTaskModal').classList.remove('active');
+}
+
+async function createTask() {
+  const title = document.getElementById('taskTitle').value.trim();
+  const desc = document.getElementById('taskDesc').value.trim();
+  const rounds = parseInt(document.getElementById('taskRounds').value);
+  const checkedAgents = [...document.querySelectorAll('#agentCheckList input[type="checkbox"]:checked')].map(c => parseInt(c.value));
+  if (!title) { document.getElementById('taskTitle').style.borderColor = '#ef4444'; return; }
+  if (checkedAgents.length === 0) { alert('Selecione pelo menos um agente!'); return; }
+
+  const r = await fetch(`${BASE}/api/tasks`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ title, description: desc, agent_ids: checkedAgents, rounds }) });
+  const task = await r.json();
+  hideNewTaskModal();
+  openTask(task.id);
+}
+
+// ── Send Message ──
+async function sendMessage() {
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+  if (!text || !currentTask) return;
+  input.value = '';
+  input.style.height = 'auto';
+  await fetch(`${BASE}/api/tasks/${currentTask.id}/messages`, {
+    method: 'POST', headers: authHeaders(),
+    body: JSON.stringify({ author: 'Junior', author_type: 'user', content: text, color: '#8b5cf6' })
+  });
+  await loadTaskDetail(currentTask.id);
+  await loadTaskMessages(currentTask.id);
+}
+
+async function sendComment() {
+  const input = document.getElementById('commentInput');
+  const text = input.value.trim();
+  if (!text || !currentTask) return;
+  input.value = '';
+  await fetch(`${BASE}/api/tasks/${currentTask.id}/messages`, {
+    method: 'POST', headers: authHeaders(),
+    body: JSON.stringify({ author: 'Junior', author_type: 'user', content: text, color: '#8b5cf6' })
+  });
+  await loadTaskMessages(currentTask.id);
+}
+
+async function deleteTask() {
+  if (!currentTask || !confirm('Excluir esta tarefa e todas as mensagens?')) return;
+  await fetch(`${BASE}/api/tasks/${currentTask.id}`, { method: 'DELETE', headers: authHeaders() });
+  goBack();
+}
+
+async function cancelDebate() {
+  if (!currentTask) return;
+  if (!confirm('Parar o debate em andamento? As mensagens já enviadas serão mantidas.')) return;
+  const btn = document.getElementById('stopBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Parando...';
+  try {
+    const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/cancel`, { method: 'POST', headers: authHeaders() });
+    if (!res.ok) {
+      const err = await res.json();
+      alert('Erro: ' + (err.error || 'Falha ao parar debate'));
+    }
+    loadTaskDetail(currentTask.id);
+    loadTaskMessages(currentTask.id);
+  } catch (e) {
+    alert('Erro de conexão');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '⏹ Parar';
+  }
+}
+
+async function generateConclusion() {
+  if (!currentTask) return;
+  const btn = document.querySelector('#concludeBtn button');
+  btn.disabled = true;
+  btn.textContent = '⏳ Gerando conclusão...';
+  try {
+    const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/conclude`, { method: 'POST', headers: authHeaders() });
+    if (!res.ok) {
+      const err = await res.json();
+      alert('Erro: ' + (err.error || 'Falha ao gerar conclusão'));
+      btn.disabled = false;
+      btn.textContent = '📋 Gerar Conclusão Geral';
+      return;
+    }
+    // Reload task to show conclusion
+    loadTaskDetail(currentTask.id);
+  } catch (e) {
+    alert('Erro de conexão');
+    btn.disabled = false;
+    btn.textContent = '📋 Gerar Conclusão Geral';
+  }
+}
+
+// ── Smart Scroll ──
+function isUserNearBottom() {
+  const threshold = 150;
+  return window.innerHeight + window.scrollY >= document.body.scrollHeight - threshold;
+}
+function smartScrollToBottom() {
+  if (isUserNearBottom()) {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  }
+}
+
+// ── Utils ──
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function formatContent(s) {
+  return esc(s).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\*(.*?)\*/g, '<em>$1</em>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+}
+
+// ── TTS (OpenAI) ──
+async function playTTS(btn, msgId, agentId) {
+  const player = document.getElementById(`tts-${msgId}`);
+  if (!player) return;
+
+  // If audio already loaded, toggle play/pause
+  const existingAudio = player.querySelector('audio');
+  if (existingAudio) {
+    if (existingAudio.paused) {
+      existingAudio.play();
+      btn.textContent = '⏸️';
+      existingAudio.onended = () => { btn.textContent = '🔊'; };
+    } else {
+      existingAudio.pause();
+      btn.textContent = '🔊';
+    }
+    return;
+  }
+
+  // Get message text
+  const bubble = btn.closest('.message').querySelector('.msg-bubble');
+  const text = bubble?.textContent?.trim();
+  if (!text) return;
+
+  btn.disabled = true;
+  btn.textContent = '⏳';
+
+  try {
+    const res = await fetch(`${BASE}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, agent_id: agentId })
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'TTS failed');
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    player.style.display = 'block';
+    player.innerHTML = `<audio controls style="width:100%;height:32px;margin-top:6px;"><source src="${url}" type="audio/mpeg"></audio>`;
+    audio.play();
+    btn.textContent = '⏸️';
+    audio.onended = () => { btn.textContent = '🔊'; };
+  } catch (e) {
+    console.error('TTS Error:', e);
+    btn.textContent = '🔊';
+    alert('Erro ao gerar áudio: ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Export PDF ──
+function exportPDF() {
+  if (!currentTask) return;
+
+  const taskHeader = document.getElementById('taskHeader')?.innerText || '';
+  const messagesArea = document.getElementById('messagesArea');
+  const conclusionArea = document.getElementById('conclusionArea');
+
+  let content = `Jr Conversation — Debate Export\n`;
+  content += `${'='.repeat(50)}\n\n`;
+  content += taskHeader + '\n\n';
+  content += `${'\u2500'.repeat(50)}\n\n`;
+
+  // Messages
+  const messages = messagesArea?.querySelectorAll('.message') || [];
+  messages.forEach(msg => {
+    const author = msg.querySelector('.msg-author')?.textContent || '?';
+    const time = msg.querySelector('.msg-time')?.textContent || '';
+    const bubble = msg.querySelector('.msg-bubble')?.textContent || '';
+    content += `[${time}] ${author}:\n${bubble}\n\n`;
+  });
+
+  // Conclusions
+  if (conclusionArea?.innerHTML) {
+    content += `\n${'═'.repeat(50)}\n`;
+    content += `CONCLUSÕES\n`;
+    content += `${'═'.repeat(50)}\n\n`;
+    const conclusions = conclusionArea.querySelectorAll('.conclusion-box');
+    conclusions.forEach(c => {
+      const author = c.querySelector('.author')?.textContent || '';
+      const text = c.querySelector('.content')?.textContent || '';
+      content += `${author}:\n${text}\n\n`;
+    });
+  }
+
+  // Create download
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `debate-${currentTask.id}-${currentTask.title?.substring(0,30)?.replace(/[^a-zA-Z0-9]/g, '-') || 'export'}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+
+// ── Podcast TTS ──
+async function generatePodcast() {
+  if (!currentTask) return;
+  const btn = document.getElementById('podcastBtn');
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Gerando...';
+
+  try {
+    const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/podcast`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Erro desconhecido' }));
+      alert('Erro ao gerar podcast: ' + (err.error || res.status));
+      btn.textContent = origText;
+      btn.disabled = false;
+      return;
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `podcast-${currentTask.title?.substring(0,40)?.replace(/[^a-zA-Z0-9]/g, '-') || 'dialogo'}.mp3`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    btn.textContent = '✅ Pronto!';
+    setTimeout(() => { btn.textContent = origText; btn.disabled = false; }, 2000);
+  } catch (err) {
+    alert('Erro: ' + err.message);
+    btn.textContent = origText;
+    btn.disabled = false;
+  }
+}
+
+// ── Keyboard ──
+document.getElementById('msgInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+document.getElementById('msgInput').addEventListener('input', function() { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 120) + 'px'; });
+document.getElementById('commentInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendComment(); } });
+document.getElementById('newTaskModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideNewTaskModal(); });
+document.getElementById('agentModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAgentModal(); });
+
+// ── Init ──
+loadAgents();
+loadTasks();
+connectSSE();
+</script>
+</body>
+</html>
