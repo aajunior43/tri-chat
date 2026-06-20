@@ -8,14 +8,14 @@ app.use(express.json({ limit: '10mb' }));
 
 const PORT = process.env.TRICHAT_PORT || 18888;
 const TOKEN=process.env.TRICHAT_TOKEN || 'tri-chat-' + crypto.randomBytes(8).toString('hex');
-const DB_PATH = path.join(__dirname, 'tri-chat.db');
+const DB_PATH = path.join(__dirname, 'data', 'tri-chat.db');
 const BASE = '/tri-chat';
 const DEFAULT_ROUNDS = 3;
 
-// ── MiniMax Config ──
-const MINIMAX_API_KEY='***';
-const MINIMAX_API_URL = 'https://api.minimax.io/anthropic';
-const MINIMAX_MODEL = 'MiniMax-M2.7';
+// ── AI Provider Config ──
+const AI_API_KEY = process.env.OPENCODE_API_KEY || process.env.MINIMAX_API_KEY || "***";
+const AI_API_URL = process.env.OPENCODE_API_URL || 'https://opencode.ai/zen/go/v1/chat/completions';
+const AI_MODEL = process.env.OPENCODE_MODEL || 'opencode-go/deepseek-v4-flash-free';
 
 // ── OpenAI TTS Config ──
 const OPENAI_API_KEY=process.env.OPENAI_API_KEY || '';
@@ -26,7 +26,9 @@ const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 
 // ── Migration: add voice column if missing ──
-try { db.exec(`ALTER TABLE agents ADD COLUMN voice TEXT NOT NULL DEFAULT 'nova'`); } catch(e) {}
+try { db.exec("ALTER TABLE agents ADD COLUMN voice TEXT NOT NULL DEFAULT 'nova'"); } catch(e) {}
+// ── Migration: add agents_md column for generated agent.md file ──
+try { db.exec(`ALTER TABLE agents ADD COLUMN agents_md TEXT`); } catch(e) {}
 
 // ── Schema ──
 db.exec(`
@@ -240,20 +242,20 @@ app.get(`${BASE}/api/agents`, (req, res) => {
 });
 
 app.post(`${BASE}/api/agents`, (req, res) => {
-  const { name, system_prompt, color, avatar, voice } = req.body;
+  const { name, system_prompt, color, avatar, voice, category, description } = req.body;
   if (!name) return res.status(400).json({ error: 'name required' });
   // Use API key from an existing active agent, or fallback to global
   const existingAgent = db.prepare('SELECT api_url, api_key, model FROM agents WHERE active = 1 LIMIT 1').get();
-  const agentApiUrl = existingAgent ? existingAgent.api_url : MINIMAX_API_URL;
-  const agentApiKey = existingAgent ? existingAgent.api_key : MINIMAX_API_KEY;
-  const agentModel = existingAgent ? existingAgent.model : MINIMAX_MODEL;
+  const agentApiUrl = existingAgent ? existingAgent.api_url : AI_API_URL;
+  const agentApiKey = existingAgent ? existingAgent.api_key : AI_API_KEY;
+  const agentModel = existingAgent ? existingAgent.model : AI_MODEL;
   // Auto-assign a voice not already used
   const usedVoices = db.prepare('SELECT voice FROM agents WHERE active = 1').all().map(a => a.voice);
   const availableVoices = VOICES.filter(v => !usedVoices.includes(v));
   const autoVoice = voice || (availableVoices.length > 0 ? availableVoices[0] : VOICES[usedVoices.length % VOICES.length]);
   const result = db.prepare(
-    'INSERT INTO agents (name, model, api_url, api_key, system_prompt, color, avatar, voice) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(name, agentModel, agentApiUrl, agentApiKey, system_prompt || 'Você é um assistente IA que participa de debates estruturados.', color || '#8b5cf6', avatar || name.charAt(0).toUpperCase(), autoVoice);
+    'INSERT INTO agents (name, model, api_url, api_key, system_prompt, color, avatar, voice, category, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(name, agentModel, agentApiUrl, agentApiKey, system_prompt || 'Você é um assistente IA que participa de debates estruturados.', color || '#8b5cf6', avatar || name.charAt(0).toUpperCase(), autoVoice, category || 'Geral', description || '');
   const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(result.lastInsertRowid);
   broadcast('agent_created', { ...agent, api_key: maskKey(agent.api_key) });
   res.json({ ...agent, api_key: maskKey(agent.api_key) });
@@ -263,7 +265,7 @@ app.patch(`${BASE}/api/agents/:id`, (req, res) => {
   const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(req.params.id);
   if (!agent) return res.status(404).json({ error: 'agent not found' });
   const fields = {};
-  for (const key of ['name', 'model', 'api_url', 'system_prompt', 'color', 'avatar', 'voice', 'active']) {
+  for (const key of ['name', 'model', 'api_url', 'system_prompt', 'color', 'avatar', 'voice', 'active', 'category', 'description']) {
     if (req.body[key] !== undefined) fields[key] = req.body[key];
   }
   // api_key: only update if provided and not masked
@@ -283,6 +285,17 @@ app.delete(`${BASE}/api/agents/:id`, (req, res) => {
   db.prepare('DELETE FROM agents WHERE id = ?').run(req.params.id);
   broadcast('agent_deleted', { id: parseInt(req.params.id) });
   res.json({ ok: true });
+});
+
+// ── API: Download agents.md for an agent ──
+app.get(`${BASE}/api/agents/:id/agents.md`, (req, res) => {
+  const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(req.params.id);
+  if (!agent) return res.status(404).json({ error: 'agent not found' });
+  const md = agent.agents_md || '';
+  const safeName = (agent.name || 'agente').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeName}-agents.md"`);
+  res.send(md);
 });
 
 // ── API: Tasks ──
@@ -448,7 +461,7 @@ app.post(`${BASE}/api/tasks/:taskId/conclude`, async (req, res) => {
   broadcast('agent_typing', { task_id: parseInt(req.params.taskId), agent_id: null, agent_name: '📋 Síntese', round: 'conclusão' });
 
   try {
-    const response = await callAI(agent, chatMessages);
+    const response = await callAI(agent, chatMessages, { maxTokens: 3000 });
     const result = db.prepare(
       'INSERT INTO conclusions (task_id, agent_id, author, content, color) VALUES (?, ?, ?, ?, ?)'
     ).run(req.params.taskId, null, '📋 Síntese Geral', response, '#22c55e');
@@ -484,7 +497,7 @@ app.post(`${BASE}/api/generate-prompt`, async (req, res) => {
     const dbAgent = db.prepare('SELECT api_url, api_key, model FROM agents WHERE active = 1 LIMIT 1').get();
     const agent = dbAgent
       ? { api_url: dbAgent.api_url, api_key: dbAgent.api_key, model: dbAgent.model }
-      : { api_url: MINIMAX_API_URL, api_key: MINIMAX_API_KEY, model: MINIMAX_MODEL };
+      : { api_url: AI_API_URL, api_key: AI_API_KEY, model: AI_MODEL };
     const prompt = await callAI(agent, chatMessages);
     res.json({ prompt: prompt.trim() });
   } catch (err) {
@@ -492,6 +505,124 @@ app.post(`${BASE}/api/generate-prompt`, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ── API: Generate Agent with AI ──
+app.post(`${BASE}/api/agents/generate`, async (req, res) => {
+  const { description, name, specialty, role, tone, color, voice, extra, create } = req.body;
+
+  // Monta a descricao a partir dos campos do formulario (ou usa description direto)
+  let fullDesc = description || '';
+  if (!fullDesc && name) {
+    const roleLabel = { defensor: 'defensor de uma posicao', cético: 'cético e questionador', moderador: 'moderador e equilibrado', especialista: 'especialista tecnico', inovador: 'inovador e visionario' }[role] || role;
+    const toneLabel = { profissional: 'profissional', direto: 'direto e objetivo', calmo: 'calmo e analitico', agressivo: 'agressivo e confrontador', didatico: 'didatico' }[tone] || tone;
+    fullDesc = `Agente: ${name}. Especialidade: ${specialty}. Papel no debate: ${roleLabel}. Tom de voz: ${toneLabel}.` + (extra ? ` Observacoes: ${extra}.` : '');
+  }
+
+  if (!fullDesc) return res.status(400).json({ error: 'Preencha o formulario (nome e especialidade sao obrigatorios).' });
+  if (name && !specialty) return res.status(400).json({ error: 'Especialidade e obrigatoria.' });
+  if (!name && !specialty && !description) return res.status(400).json({ error: 'Nome e especialidade sao obrigatorios.' });
+
+  try {
+    const systemMsg = `Voce e um assistente especializado em criar agentes de IA para debates.
+Sua tarefa e gerar a configuracao de um agente com base nas respostas do usuario.
+
+Retorne APENAS um JSON valido (sem markdown, sem texto antes ou depois) neste formato:
+{
+  "name": "nome curto do agente em portugues, 1-3 palavras",
+  "system_prompt": "persona detalhada em portugues explicando quem e o agente, sua especialidade, como deve se comportar em debates e seu tom. Maximo 3 paragrafos.",
+  "avatar": "um emoji que represente o agente"
+}
+
+Regras:
+- name: curto, em portugues, 1-3 palavras
+- system_prompt: em portugues, tom profissional, descreva a personalidade e a expertise
+- avatar: emoji como balanca, microscopio, livro, martelo, grafico, etc.
+- NAO inclua cor no JSON (o usuario ja escolheu)`;
+
+    const chatMessages = [
+      { role: 'system', content: systemMsg },
+      { role: 'user', content: `Crie um agente para: ${fullDesc}` }
+    ];
+
+    const result = await callAI(
+      { api_url: AI_API_URL, api_key: AI_API_KEY, model: AI_MODEL },
+      chatMessages,
+      { maxTokens: 4000, temperature: 0.3 }
+    );
+
+    console.log('[GenerateAgent] IA respondeu (len=' + (result ? result.length : 0) + '):', JSON.stringify(result).substring(0, 500));
+
+    // Strip markdown code fences if present
+    const cleaned = (result || '').replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+
+    // Parse JSON from response
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('Resposta invalida da IA: ' + cleaned.substring(0, 200));
+
+    const config = JSON.parse(jsonMatch[0]);
+
+    if (!config.name || !config.system_prompt) {
+      throw new Error('Configuracao incompleta gerada pela IA');
+    }
+
+    // Validate/clean config
+    config.name = config.name.trim().substring(0, 100);
+    config.system_prompt = config.system_prompt.trim();
+    // Cor/voz vem do formulario do usuario (preferencia dele)
+    config.color = color || '#8b5cf6';
+    config.avatar = config.avatar ? config.avatar.trim().substring(0, 2) : config.name.charAt(0).toUpperCase();
+    config.voice = voice || 'nova';
+
+    // Gerar o arquivo agents.md
+    const roleLabelMd = { defensor: 'Defensor de uma posicao', cético: 'Cetico / questionador', moderador: 'Moderador / equilibrado', especialista: 'Especialista tecnico', inovador: 'Inovador / visionario' }[role] || role || 'Nao definido';
+    const toneLabelMd = { profissional: 'Profissional', direto: 'Direto e objetivo', calmo: 'Calmo e analitico', agressivo: 'Agressivo / confrontador', didatico: 'Didatico' }[tone] || tone || 'Nao definido';
+    const agentsMd = `# ${config.name}
+
+> Gerado por IA em ${new Date().toISOString()}
+
+## Identidade
+- **Especialidade:** ${specialty || 'Nao definida'}
+- **Papel no debate:** ${roleLabelMd}
+- **Tom de voz:** ${toneLabelMd}
+- **Avatar:** ${config.avatar}
+- **Cor:** ${config.color}
+
+## System Prompt (persona)
+${config.system_prompt}
+
+## Configuracao tecnica
+- **Modelo:** ${AI_MODEL}
+- **API:** ${AI_API_URL}
+- **Voz (TTS):** ${config.voice}
+${extra ? `\n## Observacoes do criador\n${extra}\n` : ''}
+---
+*Arquivo gerado automaticamente pelo Tri-Chat - Criador de Agente com IA*
+`;
+
+    config.agents_md = agentsMd;
+
+    if (create) {
+      const existingAgent = db.prepare('SELECT api_url, api_key, model FROM agents WHERE active = 1 LIMIT 1').get();
+      const agentApiUrl = existingAgent ? existingAgent.api_url : AI_API_URL;
+      const agentApiKey = existingAgent ? existingAgent.api_key : AI_API_KEY;
+      const agentModel = existingAgent ? existingAgent.model : AI_MODEL;
+
+      const insertResult = db.prepare(
+        'INSERT INTO agents (name, model, api_url, api_key, system_prompt, color, avatar, voice, agents_md) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(config.name, agentModel, agentApiUrl, agentApiKey, config.system_prompt, config.color, config.avatar, config.voice, agentsMd);
+
+      const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(insertResult.lastInsertRowid);
+      broadcast('agent_created', { ...agent, api_key: maskKey(agent.api_key) });
+      return res.json({ agent: { ...agent, api_key: maskKey(agent.api_key) }, generated: config });
+    }
+
+    res.json({ generated: config });
+  } catch (err) {
+    console.error('[GenerateAgent] Error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 
 // ── API: TTS (OpenAI) ──
 app.get(`${BASE}/api/voices`, (req, res) => {
@@ -548,23 +679,75 @@ function isAnthropicUrl(url) {
   return url.includes('/anthropic') || url.includes('anthropic');
 }
 
-// Non-streaming (kept for conclusions)
-async function callAI(agent, chatMessages) {
-  const chunks = [];
-  for await (const chunk of callAIStream(agent, chatMessages)) {
-    chunks.push(chunk);
+// Non-streaming AI call — uses fetch directly, returns full response text
+async function callAI(agent, chatMessages, opts = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120000);
+  const maxTokens = opts.maxTokens || 800;
+
+  try {
+    const anthropic = isAnthropicUrl(agent.api_url);
+    let headers, body, apiUrl;
+
+    if (anthropic) {
+      const systemMsg = chatMessages.find(m => m.role === 'system');
+      const userMessages = chatMessages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content }));
+      const merged = [];
+      for (const msg of userMessages) {
+        const last = merged[merged.length - 1];
+        if (last && last.role === msg.role) { last.content += '\n\n' + msg.content; }
+        else { merged.push({ role: msg.role, content: msg.content }); }
+      }
+      if (merged.length > 0 && merged[0].role !== 'user') {
+        merged.unshift({ role: 'user', content: 'Por favor, responda à pergunta acima.' });
+      }
+      headers = { 'Content-Type': 'application/json', 'x-api-key': agent.api_key, 'anthropic-version': '2023-06-01' };
+      body = JSON.stringify({ model: agent.model, max_tokens: maxTokens, messages: merged, ...(systemMsg ? { system: systemMsg.content } : {}) });
+      apiUrl = agent.api_url.replace(/\/+$/, '');
+      if (!apiUrl.includes('/v1/messages')) { apiUrl = apiUrl + '/v1/messages'; }
+    } else {
+      headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${agent.api_key}` };
+      body = JSON.stringify({ model: agent.model, messages: chatMessages, temperature: opts.temperature ?? 0.8, max_tokens: maxTokens, stream: false });
+      apiUrl = agent.api_url;
+    }
+
+    const response = await fetch(apiUrl, { method: 'POST', headers, body, signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => 'Unknown error');
+      throw new Error(`API ${response.status}: ${errText.substring(0, 300)}`);
+    }
+
+    const data = await response.json();
+
+    if (anthropic) {
+      // Anthropic format
+      const blocks = data.content || [];
+      const text = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
+      return text;
+    } else {
+      // OpenAI format
+      const choice = data.choices && data.choices[0];
+      if (!choice) return '';
+      const msg = choice.message || {};
+      // Prefer content; some reasoning models put output in content and reasoning in reasoning_content
+      return (msg.content || '').trim();
+    }
+  } finally {
+    clearTimeout(timeout);
   }
-  return chunks.join('');
 }
 
 // Streaming — yields text chunks as they arrive
-async function* callAIStream(agent, chatMessages) {
+async function* callAIStream(agent, chatMessages, opts = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
 
   try {
     const anthropic = isAnthropicUrl(agent.api_url);
     let headers, body, apiUrl;
+    const maxTokens = opts.maxTokens || 800;
 
     if (anthropic) {
       const systemMsg = chatMessages.find(m => m.role === 'system');
@@ -593,7 +776,7 @@ async function* callAIStream(agent, chatMessages) {
       };
       body = JSON.stringify({
         model: agent.model,
-        max_tokens: 800,
+        max_tokens: maxTokens,
         stream: true,
         messages: merged,
         ...(systemMsg ? { system: systemMsg.content } : {})
@@ -610,8 +793,8 @@ async function* callAIStream(agent, chatMessages) {
       body = JSON.stringify({
         model: agent.model,
         messages: chatMessages,
-        temperature: 0.8,
-        max_tokens: 800,
+        temperature: opts.temperature ?? 0.8,
+        max_tokens: maxTokens,
         stream: true
       });
       apiUrl = agent.api_url;
@@ -796,7 +979,7 @@ REGRAS OBRIGATÓRIAS:
         try {
           // Stream tokens and broadcast partial content
           let fullResponse = '';
-          for await (const token of callAIStream(agent, chatMessages)) {
+          for await (const token of callAIStream(agent, chatMessages, { maxTokens: 2000 })) {
             fullResponse += token;
             broadcast('agent_stream', {
               task_id: taskId,

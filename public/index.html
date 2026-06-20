@@ -169,6 +169,15 @@
     }
     .agent-card .agent-name { font-weight: 600; font-size: 1rem; }
     .agent-card .agent-model { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+    .agent-card .agent-description {
+      font-size: 0.82rem; color: var(--text-primary);
+      margin-top: 8px; line-height: 1.5;
+      padding: 10px 12px;
+      background: rgba(139, 92, 246, 0.08);
+      border-radius: 8px;
+      border-left: 3px solid var(--accent);
+      font-style: italic;
+    }
     .agent-card .agent-prompt {
       font-size: 0.8rem; color: var(--text-secondary);
       margin-top: 8px; line-height: 1.4;
@@ -565,6 +574,161 @@
     .empty-state .emoji { font-size: 4rem; margin-bottom: 16px; filter: grayscale(0.3); }
     .empty-state p { font-size: 0.9rem; line-height: 1.5; }
 
+    /* ── Collapsible Categories ── */
+    .category-section { margin-bottom: 16px; }
+    .category-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: rgba(17, 17, 37, 0.6);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      user-select: none;
+    }
+    .category-header:hover {
+      background: rgba(22, 22, 58, 0.6);
+      border-color: var(--border-glow);
+    }
+    .category-header.expanded {
+      border-radius: 12px 12px 0 0;
+      border-bottom-color: transparent;
+    }
+    .category-arrow {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      transition: transform 0.3s ease;
+      flex-shrink: 0;
+    }
+    .category-header.expanded .category-arrow {
+      transform: rotate(90deg);
+    }
+    .category-icon {
+      font-size: 1.1rem;
+      flex-shrink: 0;
+    }
+    .category-name {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--text-primary);
+      flex: 1;
+    }
+    .category-count {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      background: rgba(139, 92, 246, 0.15);
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+    .category-content {
+      display: none;
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 12px 12px;
+      padding: 12px;
+      background: rgba(17, 17, 37, 0.4);
+    }
+    .category-content.expanded {
+      display: block;
+      animation: slideDown 0.3s ease;
+    }
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .category-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    /* ── Modal Categories (Collapsible) ── */
+    .modal-category-section { margin-bottom: 8px; }
+    .modal-category-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: rgba(30, 30, 64, 0.5);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      user-select: none;
+    }
+    .modal-category-header:hover {
+      background: rgba(42, 42, 90, 0.5);
+      border-color: var(--border-glow);
+    }
+    .modal-category-header.expanded {
+      border-radius: 8px 8px 0 0;
+      border-bottom-color: transparent;
+    }
+    .modal-category-arrow {
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+    .modal-category-header.expanded .modal-category-arrow {
+      transform: rotate(90deg);
+    }
+    .modal-category-icon { font-size: 0.9rem; flex-shrink: 0; }
+    .modal-category-name {
+      font-weight: 600;
+      font-size: 0.82rem;
+      color: var(--text-primary);
+      flex: 1;
+    }
+    .modal-category-count {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      background: rgba(139, 92, 246, 0.15);
+      padding: 2px 6px;
+      border-radius: 99px;
+      font-weight: 600;
+    }
+    .modal-category-content {
+      display: none;
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 8px 8px;
+      padding: 8px;
+      background: rgba(17, 17, 37, 0.4);
+    }
+    .modal-category-content.expanded {
+      display: block;
+      animation: slideDown 0.2s ease;
+    }
+    .modal-category-content.hidden-by-search {
+      display: none !important;
+    }
+
+    /* ── Agent Search in Modal ── */
+    .agent-search-input {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      outline: none;
+      font-family: inherit;
+      margin-bottom: 12px;
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    .agent-search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(139,92,246,0.1);
+    }
+    .agent-search-input::placeholder { color: var(--text-muted); }
+
     .stop-btn { background: rgba(239,68,68,0.15); color: #ef4444; border: 1px solid rgba(239,68,68,0.2); }
     .stop-btn:hover { background: #ef4444; color: #fff; }
 
@@ -638,7 +802,10 @@
   <div class="container hidden" id="agentsView">
     <div class="section-title">
       <span>Meus Agentes IA</span>
-      <button class="btn btn-primary btn-sm" onclick="showAgentModal()">+ Novo Agente</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="showAICreatorModal()">✨ Criar com IA</button>
+        <button class="btn btn-primary btn-sm" onclick="showAgentModal()">+ Novo Agente</button>
+      </div>
     </div>
     <div class="agent-grid" id="agentGrid"></div>
   </div>
@@ -723,6 +890,7 @@
         <option value="5">5 interações</option>
       </select>
       <label>Selecione os agentes</label>
+      <input type="text" id="agentSearchInput" class="agent-search-input" placeholder="🔍 Buscar agente por nome..." oninput="filterAgentsInModal()">
       <div class="agent-check-list" id="agentCheckList"></div>
       <div class="modal-actions">
         <button class="btn btn-secondary" onclick="hideNewTaskModal()">Cancelar</button>
@@ -740,6 +908,16 @@
       <input type="hidden" id="agentApiUrl" value="https://api.minimax.io/anthropic">
       <input type="hidden" id="agentApiKey" value="">
       <input type="hidden" id="agentModel" value="MiniMax-M2.7">
+      <label>Categoria</label>
+      <select id="agentCategory">
+        <option value="Filosofia">🏛️ Filosofia</option>
+        <option value="Epistemologia">🔬 Epistemologia</option>
+        <option value="Ética">⚖️ Ética</option>
+        <option value="Política">🔥 Política</option>
+        <option value="Geral">📁 Geral</option>
+      </select>
+      <label>Descrição (resumo)</label>
+      <input id="agentDescription" placeholder="Ex: Questiona pressupostos usando perguntas guiadas...">
       <label>Persona (system prompt)</label>
       <div style="display:flex;align-items:flex-start;gap:8px;">
         <textarea id="agentPrompt" rows="4" style="flex:1;" placeholder="Ex: Você é um economista conservador que defende o livre mercado..."></textarea>
@@ -761,6 +939,88 @@
       <div class="modal-actions">
         <button class="btn btn-secondary" onclick="hideAgentModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="saveAgent()">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── AI Creator Modal ── -->
+  <div class="modal-overlay" id="aiCreatorModal">
+    <div class="modal" style="max-width:560px;">
+      <h2>✨ Criar Agente com IA</h2>
+      <p style="color:var(--text-muted);font-size:.85rem;margin-bottom:1rem;">Responda às perguntas para a IA montar a persona, gerar um arquivo <code>agents.md</code> e salvar o agente.</p>
+
+      <div id="aiCreatorForm">
+        <label>1) Nome do agente *</label>
+        <input id="aiCreatorNameInput" placeholder="Ex: Advogado Tributarista, Economista..." style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+
+        <label>2) Especialidade ou tema que domina *</label>
+        <input id="aiCreatorSpecialty" placeholder="Ex: Direito tributário, economia, tecnologia..." style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+
+        <label>3) Papel no debate *</label>
+        <select id="aiCreatorRole" style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+          <option value="defensor">Defensor de uma posição</option>
+          <option value="cético">Cético / questionador</option>
+          <option value="moderador">Moderador / equilibrado</option>
+          <option value="especialista">Especialista técnico</option>
+          <option value="inovador">Inovador / visionário</option>
+        </select>
+
+        <label>4) Tom de voz *</label>
+        <select id="aiCreatorTone" style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+          <option value="profissional">Profissional</option>
+          <option value="direto">Direto e objetivo</option>
+          <option value="calmo">Calmo e analítico</option>
+          <option value="agressivo">Agressivo / confrontador</option>
+          <option value="didatico">Didático</option>
+        </select>
+
+        <label>5) Cor preferida</label>
+        <select id="aiCreatorColor" style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+          <option value="#22c55e">Verde</option>
+          <option value="#3b82f6">Azul</option>
+          <option value="#f472b6">Rosa</option>
+          <option value="#f59e0b">Laranja</option>
+          <option value="#8b5cf6" selected>Roxo</option>
+          <option value="#ef4444">Vermelho</option>
+          <option value="#06b6d4">Ciano</option>
+          <option value="#14b8a6">Turquesa</option>
+          <option value="#f97316">Laranja forte</option>
+          <option value="#a855f7">Violeta</option>
+        </select>
+
+        <label>6) Voz (OpenAI TTS)</label>
+        <select id="aiCreatorVoice" style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;">
+          <option value="alloy">Alloy (neutro)</option>
+          <option value="echo">Echo (masculino)</option>
+          <option value="fable">Fable (expressivo)</option>
+          <option value="onyx">Onyx (grave)</option>
+          <option value="nova" selected>Nova (feminino)</option>
+          <option value="shimmer">Shimmer (suave)</option>
+        </select>
+
+        <label>7) Algo mais que ele deve saber?</label>
+        <textarea id="aiCreatorExtra" rows="3" placeholder="Ex: sempre citar jurisprudência, evitar jargão técnico..." style="width:100%;padding:.8rem;border:1px solid #333;border-radius:8px;background:#111;color:#fff;font-size:.9rem;margin:.3rem 0;box-sizing:border-box;font-family:inherit;"></textarea>
+      </div>
+
+      <div id="aiCreatorPreview" style="display:none;margin-top:1rem;padding:1rem;border-radius:10px;background:var(--bg-secondary);">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+          <div class="agent-avatar" id="aiPreviewAvatar" style="width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.2rem;font-weight:700;color:#fff;">🤖</div>
+          <div>
+            <div id="aiPreviewName" style="font-weight:600;font-size:1rem;"></div>
+            <div id="aiPreviewModel" style="font-size:.72rem;color:var(--text-muted);">deepseek-v4-flash</div>
+          </div>
+        </div>
+        <div id="aiPreviewPrompt" style="font-size:.82rem;color:var(--text-muted);line-height:1.5;"></div>
+        <details style="margin-top:10px;">
+          <summary style="cursor:pointer;color:var(--text-muted);font-size:.8rem;">📄 agents.md gerado</summary>
+          <pre id="aiPreviewMd" style="margin-top:8px;padding:10px;border-radius:8px;background:#000;color:#b9f18a;font-size:.75rem;white-space:pre-wrap;max-height:260px;overflow:auto;"></pre>
+        </details>
+      </div>
+
+      <div id="aiCreatorError" style="color:#ef4444;font-size:.85rem;display:none;margin-top:.5rem;"></div>
+      <div class="modal-actions" style="margin-top:1rem;">
+        <button class="btn btn-secondary" onclick="hideAICreatorModal()">Cancelar</button>
+        <button class="btn btn-primary" id="aiCreatorBtn" onclick="generateAgentWithAI()">✨ Gerar</button>
       </div>
     </div>
   </div>
@@ -928,7 +1188,55 @@ function renderAgents() {
     grid.innerHTML = '<div class="empty-state"><div class="emoji">🤖</div><p>Nenhum agente configurado.<br>Adicione uma IA para começar!</p></div>';
     return;
   }
-  grid.innerHTML = agents.map(a => `
+
+  // Agrupar agentes por categoria
+  const categories = {};
+  agents.forEach(a => {
+    const cat = a.category || 'Geral';
+    if (!categories[cat]) categories[cat] = [];
+    categories[cat].push(a);
+  });
+
+  // Ícones das categorias
+  const categoryIcons = {
+    'Filosofia': '🏛️',
+    'Epistemologia': '🔬',
+    'Ética': '⚖️',
+    'Política': '🔥',
+    'Geral': '📁'
+  };
+
+  // Ordenar categorias
+  const sortedCategories = Object.keys(categories).sort();
+
+  let html = '';
+  sortedCategories.forEach((cat, index) => {
+    const catAgents = categories[cat];
+    const icon = categoryIcons[cat] || '📁';
+    const isExpanded = index === 0; // Primeira categoria aberta por padrão
+
+    html += `
+      <div class="category-section" data-category="${esc(cat)}">
+        <div class="category-header ${isExpanded ? 'expanded' : ''}" onclick="toggleCategory(this)">
+          <span class="category-arrow">▶</span>
+          <span class="category-icon">${icon}</span>
+          <span class="category-name">${esc(cat)}</span>
+          <span class="category-count">${catAgents.length} agente${catAgents.length > 1 ? 's' : ''}</span>
+        </div>
+        <div class="category-content ${isExpanded ? 'expanded' : ''}">
+          <div class="category-grid">
+            ${catAgents.map(a => renderAgentCard(a)).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  grid.innerHTML = html;
+}
+
+function renderAgentCard(a) {
+  return `
     <div class="agent-card glass-card">
       ${!a.active ? '<span class="inactive-badge">Inativo</span>' : ''}
       <div class="agent-header">
@@ -938,6 +1246,7 @@ function renderAgents() {
           <div class="agent-model">${esc(a.model)} • ${esc(a.api_url.replace('https://','').split('/')[0])}</div>
         </div>
       </div>
+      ${a.description ? `<div class="agent-description">${esc(a.description)}</div>` : ''}
       <div class="agent-prompt">${esc(a.system_prompt).substring(0,100)}${a.system_prompt.length > 100 ? '...' : ''}</div>
       <div class="agent-actions">
         <button class="btn btn-secondary btn-sm" onclick="editAgent(${a.id})">✏️ Editar</button>
@@ -945,7 +1254,13 @@ function renderAgents() {
         <button class="btn btn-sm" style="background:${a.active ? '#ef444430;color:#ef4444' : '#22c55e30;color:#22c55e'}" onclick="toggleAgent(${a.id},${a.active})">${a.active ? 'Desativar' : 'Ativar'}</button>
       </div>
     </div>
-  `).join('');
+  `;
+}
+
+function toggleCategory(header) {
+  header.classList.toggle('expanded');
+  const content = header.nextElementSibling;
+  content.classList.toggle('expanded');
 }
 
 function showAgentModal(agent) {
@@ -956,6 +1271,8 @@ function showAgentModal(agent) {
   document.getElementById('agentApiKey').value = agent ? '(mantenha para não alterar)' : '';
   document.getElementById('agentModel').value = agent ? agent.model : '';
   document.getElementById('agentPrompt').value = agent ? agent.system_prompt : '';
+  document.getElementById('agentCategory').value = agent?.category || 'Geral';
+  document.getElementById('agentDescription').value = agent?.description || '';
   const color = agent ? agent.color : '#8b5cf6';
   document.getElementById('agentColor').value = color;
   renderColorPicker(color);
@@ -1008,15 +1325,17 @@ async function saveAgent() {
   const color = document.getElementById('agentColor').value;
   const avatar = name.charAt(0).toUpperCase();
   const voice = document.getElementById('agentVoice').value;
+  const category = document.getElementById('agentCategory').value;
+  const description = document.getElementById('agentDescription').value.trim();
 
   if (!name) { alert('Nome é obrigatório'); return; }
 
   try {
     if (id) {
-      const payload = { name, system_prompt, color, avatar, voice };
+      const payload = { name, system_prompt, color, avatar, voice, category, description };
       await fetch(`${BASE}/api/agents/${id}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify(payload) });
     } else {
-      await fetch(`${BASE}/api/agents`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, system_prompt, color, avatar, voice }) });
+      await fetch(`${BASE}/api/agents`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ name, system_prompt, color, avatar, voice, category, description }) });
     }
     hideAgentModal();
     loadAgents();
@@ -1255,17 +1574,52 @@ function showNewTaskModal() {
   if (agents.filter(a => a.active).length === 0) {
     list.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;">Nenhum agente ativo. Configure agentes na aba "Agentes" primeiro.</p>';
   } else {
-    list.innerHTML = agents.filter(a => a.active).map(a => `
-      <label class="agent-check">
-        <input type="checkbox" name="agent" value="${a.id}" checked>
-        <div class="check-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
-        <div>
-          <div class="check-name">${esc(a.name)}</div>
-          <div class="check-model">${esc(a.model)}</div>
+    // Agrupar agentes por categoria
+    const categories = {};
+    agents.filter(a => a.active).forEach(a => {
+      const cat = a.category || 'Geral';
+      if (!categories[cat]) categories[cat] = [];
+      categories[cat].push(a);
+    });
+
+    const categoryIcons = { 'Filosofia': '🏛️', 'Epistemologia': '🔬', 'Ética': '⚖️', 'Política': '🔥', 'Geral': '📁' };
+    const sortedCategories = Object.keys(categories).sort();
+
+    let html = '';
+    sortedCategories.forEach((cat, index) => {
+      const catAgents = categories[cat];
+      const icon = categoryIcons[cat] || '📁';
+      const isExpanded = index === 0; // Primeira categoria expandida
+
+      html += `
+        <div class="modal-category-section" data-category="${esc(cat)}">
+          <div class="modal-category-header ${isExpanded ? 'expanded' : ''}" onclick="toggleCategoryInModal(this)">
+            <span class="modal-category-arrow">▶</span>
+            <span class="modal-category-icon">${icon}</span>
+            <span class="modal-category-name">${esc(cat)}</span>
+            <span class="modal-category-count">${catAgents.length}</span>
+          </div>
+          <div class="modal-category-content ${isExpanded ? 'expanded' : ''}">
+            ${catAgents.map(a => `
+              <label class="agent-check">
+                <input type="checkbox" name="agent" value="${a.id}" checked data-agent-name="${esc(a.name.toLowerCase())}">
+                <div class="check-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
+                <div>
+                  <div class="check-name">${esc(a.name)}</div>
+                  <div class="check-model">${esc(a.model)}</div>
+                </div>
+              </label>
+            `).join('')}
+          </div>
         </div>
-      </label>
-    `).join('');
+      `;
+    });
+
+    list.innerHTML = html;
   }
+  // Limpar campo de pesquisa
+  const searchInput = document.getElementById('agentSearchInput');
+  if (searchInput) searchInput.value = '';
   document.getElementById('taskTitle').value = '';
   document.getElementById('taskDesc').value = '';
   document.getElementById('taskRounds').value = '3';
@@ -1275,6 +1629,49 @@ function showNewTaskModal() {
 
 function hideNewTaskModal() {
   document.getElementById('newTaskModal').classList.remove('active');
+}
+
+function toggleCategoryInModal(header) {
+  header.classList.toggle('expanded');
+  const content = header.nextElementSibling;
+  content.classList.toggle('expanded');
+}
+
+function filterAgentsInModal() {
+  const searchTerm = document.getElementById('agentSearchInput').value.toLowerCase().trim();
+  const sections = document.querySelectorAll('.modal-category-section');
+  
+  sections.forEach(section => {
+    const checkboxes = section.querySelectorAll('.agent-check');
+    let hasVisibleAgent = false;
+    
+    checkboxes.forEach(checkbox => {
+      const agentName = checkbox.getAttribute('data-agent-name') || '';
+      const shouldShow = searchTerm === '' || agentName.includes(searchTerm);
+      checkbox.style.display = shouldShow ? 'flex' : 'none';
+      if (shouldShow) hasVisibleAgent = true;
+    });
+    
+    // Se tem termo de busca e a categoria tem agentes visíveis, expandir
+    const header = section.querySelector('.modal-category-header');
+    const content = section.querySelector('.modal-category-content');
+    
+    if (searchTerm !== '') {
+      if (hasVisibleAgent) {
+        header.classList.add('expanded');
+        content.classList.add('expanded');
+        section.classList.remove('hidden-by-search');
+      } else {
+        section.classList.add('hidden-by-search');
+      }
+    } else {
+      // Sem busca: manter estado original (primeira expandida, outras colapsadas)
+      section.classList.remove('hidden-by-search');
+      if (!header.classList.contains('expanded')) {
+        // Não mudar estado - manter como está
+      }
+    }
+  });
 }
 
 async function createTask() {
@@ -1526,12 +1923,94 @@ async function generatePodcast() {
   }
 }
 
+// ── AI Agent Creator ──
+let aiCreatorConfig = null;
+
+function showAICreatorModal() {
+  document.getElementById('aiCreatorModal').classList.add('active');
+  // Reset form
+  ['aiCreatorNameInput','aiCreatorSpecialty','aiCreatorExtra'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  ['aiCreatorRole','aiCreatorTone','aiCreatorColor','aiCreatorVoice'].forEach(id => { const el = document.getElementById(id); if (el) el.selectedIndex = 0; });
+  document.getElementById('aiCreatorError').style.display = 'none';
+  document.getElementById('aiCreatorPreview').style.display = 'none';
+  document.getElementById('aiCreatorForm').style.display = 'block';
+  const btn = document.getElementById('aiCreatorBtn');
+  btn.textContent = '✨ Gerar';
+  btn.disabled = false;
+  btn.onclick = generateAgentWithAI;
+}
+
+function hideAICreatorModal() {
+  document.getElementById('aiCreatorModal').classList.remove('active');
+}
+
+async function generateAgentWithAI() {
+  const name = document.getElementById('aiCreatorNameInput').value.trim();
+  const specialty = document.getElementById('aiCreatorSpecialty').value.trim();
+  const role = document.getElementById('aiCreatorRole').value;
+  const tone = document.getElementById('aiCreatorTone').value;
+  const color = document.getElementById('aiCreatorColor').value;
+  const voice = document.getElementById('aiCreatorVoice').value;
+  const extra = document.getElementById('aiCreatorExtra').value.trim();
+  const errBox = document.getElementById('aiCreatorError');
+  const btn = document.getElementById('aiCreatorBtn');
+  const preview = document.getElementById('aiCreatorPreview');
+
+  if (!name || !specialty) {
+    errBox.textContent = 'Preencha pelo menos o nome e a especialidade';
+    errBox.style.display = 'block';
+    return;
+  }
+  errBox.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = '⏳ Gerando persona...';
+  try {
+    const payload = {
+      name, specialty, role, tone, color, voice, extra,
+      create: true  // gera E salva de uma vez
+    };
+    const res = await fetch(`${BASE}/api/agents/generate`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Falha ao gerar');
+
+    // Mostra preview
+    const g = data.generated || (data.agent && { name: data.agent.name, system_prompt: data.agent.system_prompt, color: data.agent.color, avatar: data.agent.avatar, agents_md: data.agent.agents_md });
+    if (g) {
+      aiCreatorConfig = g;
+      document.getElementById('aiPreviewName').textContent = g.name;
+      const av = document.getElementById('aiPreviewAvatar');
+      av.textContent = g.avatar || name.charAt(0).toUpperCase();
+      av.style.background = g.color || color;
+      document.getElementById('aiPreviewPrompt').textContent = g.system_prompt;
+      const mdEl = document.getElementById('aiPreviewMd');
+      if (mdEl && g.agents_md) mdEl.textContent = g.agents_md;
+      preview.style.display = 'block';
+    }
+    btn.textContent = '✅ Agente criado!';
+    btn.onclick = showAICreatorModal;
+    // Recarrega lista de agentes
+    loadAgents();
+    setTimeout(() => { btn.textContent = '✨ Gerar outro'; btn.onclick = showAICreatorModal; btn.disabled = false; }, 1500);
+  } catch (e) {
+    errBox.textContent = 'Erro: ' + e.message;
+    errBox.style.display = 'block';
+    btn.textContent = '✨ Gerar';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 // ── Keyboard ──
 document.getElementById('msgInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
 document.getElementById('msgInput').addEventListener('input', function() { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 120) + 'px'; });
 document.getElementById('commentInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendComment(); } });
 document.getElementById('newTaskModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideNewTaskModal(); });
 document.getElementById('agentModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAgentModal(); });
+document.getElementById('aiCreatorModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAICreatorModal(); });
 
 // ── Init ──
 loadAgents();

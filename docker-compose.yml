@@ -1,0 +1,27 @@
+services:
+  tri-chat:
+    build: .
+    container_name: tri-chat
+    restart: unless-stopped
+    expose:
+      - "18888"
+    env_file: .env
+    networks:
+      - traefik-public
+    volumes:
+      - tri-chat-data:/app/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.tri-chat.rule=Host(`tri-chat.srv1767486.hstgr.cloud`)"
+      - "traefik.http.routers.tri-chat.entrypoints=websecure"
+      - "traefik.http.routers.tri-chat.tls=true"
+      - "traefik.http.routers.tri-chat.tls.certresolver=letsencrypt"
+      - "traefik.http.services.tri-chat.loadbalancer.server.port=18888"
+      - "traefik.docker.network=traefik-public"
+
+volumes:
+  tri-chat-data:
+
+networks:
+  traefik-public:
+    external: true
