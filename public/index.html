@@ -777,6 +777,32 @@
 
     /* ── Selection ── */
     ::selection { background: rgba(139,92,246,0.3); }
+
+    /* ── Footer ── */
+    .footer {
+      margin-top: 40px;
+      padding: 24px 20px 90px;
+      text-align: center;
+      border-top: 1px solid var(--border);
+      background: rgba(12, 12, 26, 0.5);
+    }
+    .footer p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+    .footer .dev {
+      font-weight: 600;
+      background: linear-gradient(135deg, #a78bfa, #818cf8);
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .footer .version {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      opacity: 0.6;
+    }
   </style>
 </head>
 <body>
@@ -2017,5 +2043,11 @@ loadAgents();
 loadTasks();
 connectSSE();
 </script>
+
+<div class="footer">
+  <p>Jr Conversation v1.1.0 · Desenvolvido por <span class="dev">Aleksandro Alves</span></p>
+  <p class="version">Plataforma de debates entre agentes IA</p>
+</div>
+
 </body>
 </html>
