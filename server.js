@@ -11,6 +11,28 @@ const TOKEN=process.env.TRICHAT_TOKEN || 'tri-chat-' + crypto.randomBytes(8).toS
 const DB_PATH = path.join(__dirname, 'data', 'tri-chat.db');
 const BASE = '/tri-chat';
 const DEFAULT_ROUNDS = 3;
+const CORE_AGENT_NAMES = [
+  'Filósofo Socrático',
+  'Empirista Cético',
+  'Utilitarista',
+  'Deontólogo Kantiano',
+  'Estoico',
+  'Pragmatista',
+  'Socialista Democrático',
+  'Liberal Clássico',
+  'Cientista de Dados',
+  'Engenheiro de IA',
+  'Economista Keynesiano',
+  'Economista Comportamental',
+  'Neurocientista',
+  'Terapeuta Cognitivo-Comportamental',
+  'Escritor Criativo',
+  'Historiador Crítico',
+  'Juiz',
+  'Defensor de Direitos Humanos',
+  'Pedagogo Freiriano',
+  'Ativista Climático'
+];
 const CONCLUSION_SYSTEM_PROMPT = `Você é um mediador imparcial responsável por consolidar um debate em português do Brasil.
 Produza uma conclusão útil e cautelosa com estas seções:
 1. Dados informados e suposições — diferencie fatos declarados, hipóteses e informações ausentes.
@@ -122,7 +144,26 @@ db.exec(`
     error TEXT,
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
   );
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
+
+// Keep the original records for old debates, but archive the oversized default catalog once.
+const catalogReduced = db.prepare("SELECT value FROM app_settings WHERE key = 'core_agent_catalog_v1'").get();
+const agentCount = db.prepare('SELECT COUNT(*) AS count FROM agents').get().count;
+if (!catalogReduced && agentCount >= 80) {
+  const placeholders = CORE_AGENT_NAMES.map(() => '?').join(',');
+  const reduceCatalog = db.transaction(() => {
+    db.prepare('UPDATE agents SET active = 0').run();
+    db.prepare(`UPDATE agents SET active = 1 WHERE name IN (${placeholders})`).run(...CORE_AGENT_NAMES);
+    db.prepare("INSERT INTO app_settings (key, value) VALUES ('core_agent_catalog_v1', datetime('now'))").run();
+  });
+  reduceCatalog();
+  const activeCount = db.prepare('SELECT COUNT(*) AS count FROM agents WHERE active = 1').get().count;
+  console.log(`[Catalog] Archived ${agentCount - activeCount} agents; ${activeCount} core agents remain active`);
+}
 
 // ── Running debate trackers ──
 const runningDebates = new Map();
@@ -262,7 +303,8 @@ function maskKey(key) {
 }
 
 app.get(`${BASE}/api/agents`, (req, res) => {
-  const agents = db.prepare('SELECT * FROM agents ORDER BY id ASC').all();
+  const includeArchived = req.query.include_archived === '1';
+  const agents = db.prepare(`SELECT * FROM agents ${includeArchived ? '' : 'WHERE active = 1'} ORDER BY id ASC`).all();
   res.json(agents.map(a => ({ ...a, api_key: maskKey(a.api_key) })));
 });
 
