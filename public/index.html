@@ -778,6 +778,90 @@
     /* ── Selection ── */
     ::selection { background: rgba(139,92,246,0.3); }
 
+    /* ── Toast ── */
+    .toast-container {
+      position: fixed;
+      top: 80px;
+      right: 20px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 12px 18px;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+      animation: toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      max-width: 380px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: 1px solid;
+    }
+    .toast-success { background: rgba(34,197,94,0.2); border-color: rgba(34,197,94,0.3); color: #86efac; }
+    .toast-error { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.3); color: #fca5a5; }
+    .toast-warning { background: rgba(245,158,11,0.2); border-color: rgba(245,158,11,0.3); color: #fde68a; }
+    .toast-info { background: rgba(139,92,246,0.2); border-color: rgba(139,92,246,0.3); color: #c4b5fd; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(40px) scale(0.95); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    @keyframes toastOut {
+      from { opacity: 1; transform: translateX(0) scale(1); }
+      to { opacity: 0; transform: translateX(40px) scale(0.95); }
+    }
+
+    /* ── Progress Bar ── */
+    .progress-bar-wrap {
+      width: 100%;
+      height: 6px;
+      background: rgba(30,30,64,0.5);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 99px;
+      transition: width 0.5s ease;
+      width: 0%;
+    }
+    .progress-text {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+      text-align: right;
+    }
+
+    /* ── Copy Button ── */
+    .copy-btn {
+      background: none;
+      border: none;
+      font-size: 0.85rem;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+      transition: all 0.2s;
+      opacity: 0.4;
+      line-height: 1;
+    }
+    .copy-btn:hover {
+      opacity: 1;
+      background: rgba(139,92,246,0.15);
+    }
+    .copy-btn.copied {
+      opacity: 1;
+      color: var(--success);
+    }
+
     /* ── Footer ── */
     .footer {
       margin-top: 40px;
@@ -818,6 +902,8 @@
       </div>
     </div>
   </div>
+
+  <div class="toast-container" id="toastContainer"></div>
 
   <div class="tabs">
     <div class="tab active" id="tabTasks" onclick="switchTab('tasks')">💬 Tarefas</div>
@@ -875,6 +961,10 @@
       <button class="btn btn-danger btn-sm" onclick="deleteTask()" style="font-size:0.75rem;">🗑️</button>
     </div>
     <div id="typingArea"></div>
+    <div id="progressArea" style="display:none;">
+      <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText"></div>
+    </div>
     <div id="concludeBtn" style="display:none;">
       <button class="btn btn-primary" onclick="generateConclusion()" style="width:100%;padding:14px;font-size:1rem;margin:12px 0;">
         📋 Gerar Conclusão Geral
@@ -1322,7 +1412,7 @@ function selectColor(c) {
 
 async function generatePrompt() {
   const name = document.getElementById('agentName').value.trim();
-  if (!name) { alert('Digite o nome do agente primeiro'); return; }
+  if (!name) { showToast('Digite o nome do agente primeiro', 'warning'); return; }
   const btn = document.getElementById('generatePromptBtn');
   const textarea = document.getElementById('agentPrompt');
   btn.disabled = true;
@@ -1337,7 +1427,7 @@ async function generatePrompt() {
     const data = await res.json();
     textarea.value = data.prompt;
   } catch (e) {
-    alert('Erro ao gerar persona: ' + e.message);
+    showToast('Erro ao gerar persona: ' + e.message, 'error');
   } finally {
     btn.disabled = false;
     btn.textContent = '✨ Gerar';
@@ -1354,7 +1444,7 @@ async function saveAgent() {
   const category = document.getElementById('agentCategory').value;
   const description = document.getElementById('agentDescription').value.trim();
 
-  if (!name) { alert('Nome é obrigatório'); return; }
+  if (!name) { showToast('Nome é obrigatório', 'warning'); return; }
 
   try {
     if (id) {
@@ -1365,7 +1455,7 @@ async function saveAgent() {
     }
     hideAgentModal();
     loadAgents();
-  } catch(e) { console.error(e); alert('Erro ao salvar agente'); }
+  } catch(e) { console.error(e); showToast('Erro ao salvar agente', 'error'); }
 }
 
 async function editAgent(id) {
@@ -1457,6 +1547,24 @@ async function loadTaskDetail(id) {
       </div>
     `;
 
+    // ── Progress bar ──
+    const progressArea = document.getElementById('progressArea');
+    const progressFill = document.getElementById('progressFill');
+    const progressText = document.getElementById('progressText');
+    const numAgents = (task.agents||[]).length;
+    const totalRounds = task.rounds * numAgents;
+    const agentMessages = messages.filter(m => m.author_type === 'agent');
+    const currentRounds = Math.min(agentMessages.length, totalRounds);
+    const pct = totalRounds > 0 ? Math.round((currentRounds / totalRounds) * 100) : 0;
+
+    if (task.status === 'debating' || task.status === 'concluding') {
+      progressArea.style.display = 'block';
+      progressFill.style.width = pct + '%';
+      progressText.textContent = agentMessages.length + ' de ' + totalRounds + ' respostas';
+    } else {
+      progressArea.style.display = 'none';
+    }
+
     // Show conclusion button when debate is done (concluded) but no conclusion yet
     const concludeBtn = document.getElementById('concludeBtn');
     if (task.status === 'concluded' && conclusions.length === 0) {
@@ -1530,17 +1638,18 @@ async function loadTaskMessages(id) {
         const isUser = m.author_type === 'user';
         const isSystem = m.author_type === 'system';
         const avatar = isUser ? 'J' : (m.avatar || m.author.charAt(0));
-        const time = new Date(m.created_at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+        const time = timeAgo(m.created_at);
         const bubbleStyle = isUser ? 'background:linear-gradient(135deg,#6d28d9,#7c3aed);color:#fff;border-bottom-right-radius:4px' :
                            isSystem ? `background:${m.color}10;border:1px solid ${m.color}40;border-bottom-left-radius:4px` :
                            `background:${m.color}10;border:1px solid ${m.color}30;border-bottom-left-radius:4px`;
         html += `
-          <div class="message ${isUser ? 'user' : isSystem ? 'system' : 'agent'}">
+          <div class="message ${isUser ? 'user' : isSystem ? 'system' : 'agent'}" data-created-at="${m.created_at}">
             <div class="msg-header">
               <div class="msg-avatar" style="background:${m.color}">${esc(avatar)}</div>
               <span class="msg-author" style="color:${m.color}">${esc(m.author)}</span>
               <span class="msg-time">${time}</span>
               ${!isUser && !isSystem ? `<button class="tts-btn" onclick="playTTS(this, ${m.id}, ${m.agent_id || 'null'})" title="Ouvir">🔊</button>` : ''}
+              ${!isUser ? `<button class="copy-btn" onclick="copyMessage(this.parentElement.nextElementSibling.textContent.trim(), this)" title="Copiar">📋</button>` : ''}
             </div>
             <div class="msg-bubble" style="${bubbleStyle}">${formatContent(m.content)}</div>
             <div class="tts-player" id="tts-${m.id}" style="display:none;"></div>
@@ -1561,12 +1670,13 @@ function appendMessage(m) {
   const isUser = m.author_type === 'user';
   const isSystem = m.author_type === 'system';
   const avatar = isUser ? 'J' : (isSystem ? '⚠️' : (m.avatar || m.author.charAt(0)));
-  const time = new Date(m.created_at).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+  const time = timeAgo(m.created_at);
   const bubbleStyle = isUser ? 'background:linear-gradient(135deg,#6d28d9,#7c3aed);color:#fff;border-bottom-right-radius:4px' :
                      isSystem ? `background:${m.color}10;border:1px solid ${m.color}40;border-bottom-left-radius:4px` :
                      `background:${m.color}10;border:1px solid ${m.color}30;border-bottom-left-radius:4px`;
   const msg = document.createElement('div');
   msg.className = `message ${isUser ? 'user' : isSystem ? 'system' : 'agent'}`;
+  msg.dataset.createdAt = m.created_at;
   msg.style.animation = 'slideIn 0.3s ease-out';
   msg.innerHTML = `
     <div class="msg-header">
@@ -1574,12 +1684,26 @@ function appendMessage(m) {
       <span class="msg-author" style="color:${m.color}">${esc(m.author)}</span>
       <span class="msg-time">${time}</span>
       ${!isUser && !isSystem ? `<button class="tts-btn" onclick="playTTS(this, ${m.id}, ${m.agent_id || 'null'})" title="Ouvir">🔊</button>` : ''}
+      ${!isUser ? `<button class="copy-btn" onclick="copyMessage(this.parentElement.nextElementSibling.textContent.trim(), this)" title="Copiar">📋</button>` : ''}
     </div>
     <div class="msg-bubble" style="${bubbleStyle}">${formatContent(m.content)}</div>
     <div class="tts-player" id="tts-${m.id}" style="display:none;"></div>
   `;
   area.appendChild(msg);
   smartScrollToBottom();
+
+  // Update progress bar if debating
+  if (currentTask && (currentTask.status === 'debating' || currentTask.status === 'concluding') && m.author_type === 'agent') {
+    const fill = document.getElementById('progressFill');
+    const txt = document.getElementById('progressText');
+    if (fill && txt) {
+      const total = currentTask.rounds * (currentTask.agents || []).length;
+      const done = area.querySelectorAll('.message.agent').length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      fill.style.width = pct + '%';
+      txt.textContent = done + ' de ' + total + ' respostas';
+    }
+  }
 }
 
 function goBack() {
@@ -1706,7 +1830,7 @@ async function createTask() {
   const rounds = parseInt(document.getElementById('taskRounds').value);
   const checkedAgents = [...document.querySelectorAll('#agentCheckList input[type="checkbox"]:checked')].map(c => parseInt(c.value));
   if (!title) { document.getElementById('taskTitle').style.borderColor = '#ef4444'; return; }
-  if (checkedAgents.length === 0) { alert('Selecione pelo menos um agente!'); return; }
+  if (checkedAgents.length === 0) { showToast('Selecione pelo menos um agente!', 'warning'); return; }
 
   const r = await fetch(`${BASE}/api/tasks`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ title, description: desc, agent_ids: checkedAgents, rounds }) });
   const task = await r.json();
@@ -1757,12 +1881,12 @@ async function cancelDebate() {
     const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/cancel`, { method: 'POST', headers: authHeaders() });
     if (!res.ok) {
       const err = await res.json();
-      alert('Erro: ' + (err.error || 'Falha ao parar debate'));
+      showToast('Erro: ' + (err.error || 'Falha ao parar debate'), 'error');
     }
     loadTaskDetail(currentTask.id);
     loadTaskMessages(currentTask.id);
   } catch (e) {
-    alert('Erro de conexão');
+    showToast('Erro de conexão', 'error');
   } finally {
     btn.disabled = false;
     btn.textContent = '⏹ Parar';
@@ -1778,7 +1902,7 @@ async function generateConclusion() {
     const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/conclude`, { method: 'POST', headers: authHeaders() });
     if (!res.ok) {
       const err = await res.json();
-      alert('Erro: ' + (err.error || 'Falha ao gerar conclusão'));
+      showToast('Erro: ' + (err.error || 'Falha ao gerar conclusão'), 'error');
       btn.disabled = false;
       btn.textContent = '📋 Gerar Conclusão Geral';
       return;
@@ -1786,7 +1910,7 @@ async function generateConclusion() {
     // Reload task to show conclusion
     loadTaskDetail(currentTask.id);
   } catch (e) {
-    alert('Erro de conexão');
+    showToast('Erro de conexão', 'error');
     btn.disabled = false;
     btn.textContent = '📋 Gerar Conclusão Geral';
   }
@@ -1807,6 +1931,46 @@ function smartScrollToBottom() {
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function formatContent(s) {
   return esc(s).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\*(.*?)\*/g, '<em>$1</em>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+}
+
+function showToast(msg, type) {
+  type = type || 'info';
+  const container = document.getElementById('toastContainer');
+  const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
+  const el = document.createElement('div');
+  el.className = 'toast toast-' + type;
+  el.innerHTML = '<span>' + (icons[type] || 'ℹ️') + '</span><span>' + esc(msg) + '</span>';
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.animation = 'toastOut 0.3s ease forwards';
+    setTimeout(() => el.remove(), 300);
+  }, 3500);
+}
+
+function timeAgo(dateStr) {
+  const now = Date.now();
+  const d = new Date(dateStr).getTime();
+  const diff = now - d;
+  const sec = Math.floor(diff / 1000);
+  if (sec < 10) return 'agora';
+  if (sec < 60) return 'há ' + sec + 's';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return 'há ' + min + 'min';
+  const h = Math.floor(min / 60);
+  if (h < 24) return 'há ' + h + 'h';
+  const days = Math.floor(h / 24);
+  if (days < 7) return 'há ' + days + 'd';
+  return new Date(dateStr).toLocaleDateString('pt-BR');
+}
+
+function copyMessage(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    btn.textContent = '✅';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = '📋'; btn.classList.remove('copied'); }, 2000);
+  }).catch(() => {
+    showToast('Erro ao copiar', 'error');
+  });
 }
 
 // ── TTS (OpenAI) ──
@@ -1859,7 +2023,7 @@ async function playTTS(btn, msgId, agentId) {
   } catch (e) {
     console.error('TTS Error:', e);
     btn.textContent = '🔊';
-    alert('Erro ao gerar áudio: ' + e.message);
+    showToast('Erro ao gerar áudio: ' + e.message, 'error');
   } finally {
     btn.disabled = false;
   }
@@ -1925,7 +2089,7 @@ async function generatePodcast() {
     const res = await fetch(`${BASE}/api/tasks/${currentTask.id}/podcast`, { method: 'POST' });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: 'Erro desconhecido' }));
-      alert('Erro ao gerar podcast: ' + (err.error || res.status));
+      showToast('Erro ao gerar podcast: ' + (err.error || res.status), 'error');
       btn.textContent = origText;
       btn.disabled = false;
       return;
@@ -1943,7 +2107,7 @@ async function generatePodcast() {
     btn.textContent = '✅ Pronto!';
     setTimeout(() => { btn.textContent = origText; btn.disabled = false; }, 2000);
   } catch (err) {
-    alert('Erro: ' + err.message);
+    showToast('Erro: ' + err.message, 'error');
     btn.textContent = origText;
     btn.disabled = false;
   }
@@ -2037,6 +2201,22 @@ document.getElementById('commentInput').addEventListener('keydown', (e) => { if 
 document.getElementById('newTaskModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideNewTaskModal(); });
 document.getElementById('agentModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAgentModal(); });
 document.getElementById('aiCreatorModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAICreatorModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!document.getElementById('aiCreatorModal').classList.contains('hidden')) hideAICreatorModal();
+    if (!document.getElementById('agentModal').classList.contains('hidden')) hideAgentModal();
+    if (!document.getElementById('newTaskModal').classList.contains('hidden')) hideNewTaskModal();
+  }
+});
+
+// ── Periodic timeAgo refresh ──
+setInterval(() => {
+  document.querySelectorAll('.msg-time').forEach(el => {
+    const msgEl = el.closest('.message');
+    if (!msgEl || !msgEl.dataset.createdAt) return;
+    el.textContent = timeAgo(msgEl.dataset.createdAt);
+  });
+}, 15000);
 
 // ── Init ──
 loadAgents();

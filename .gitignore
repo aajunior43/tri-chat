@@ -27,3 +27,6 @@ Thumbs.db
 
 # Token
 .token
+
+# Backups
+*.bak
