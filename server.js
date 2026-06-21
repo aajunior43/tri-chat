@@ -11,6 +11,43 @@ const TOKEN=process.env.TRICHAT_TOKEN || 'tri-chat-' + crypto.randomBytes(8).toS
 const DB_PATH = path.join(__dirname, 'data', 'tri-chat.db');
 const BASE = '/tri-chat';
 const DEFAULT_ROUNDS = 3;
+const CORE_AGENT_NAMES = [
+  'Filósofo Socrático',
+  'Empirista Cético',
+  'Utilitarista',
+  'Deontólogo Kantiano',
+  'Estoico',
+  'Pragmatista',
+  'Socialista Democrático',
+  'Liberal Clássico',
+  'Cientista de Dados',
+  'Engenheiro de IA',
+  'Economista Keynesiano',
+  'Economista Comportamental',
+  'Neurocientista',
+  'Terapeuta Cognitivo-Comportamental',
+  'Escritor Criativo',
+  'Historiador Crítico',
+  'Juiz',
+  'Defensor de Direitos Humanos',
+  'Pedagogo Freiriano',
+  'Ativista Climático'
+];
+const CONCLUSION_SYSTEM_PROMPT = `Você é um mediador imparcial responsável por consolidar um debate em português do Brasil.
+Produza uma conclusão útil e cautelosa com estas seções:
+1. Dados informados e suposições — diferencie fatos declarados, hipóteses e informações ausentes.
+2. Análise das posições — resuma os argumentos sem escolher um vencedor.
+3. Convergências e divergências — indique onde há consenso e quais critérios permanecem disputados.
+4. Próximos passos — apresente ações práticas, priorizadas e compatíveis com as limitações do debate.
+5. Pontos que exigem verificação — liste informações, fontes ou profissionais necessários antes de decidir.
+
+Regras obrigatórias:
+- Não transforme uma pergunta hipotética em confissão ou fato ocorrido.
+- Não dê diagnóstico, sentença, garantia de resultado ou aconselhamento profissional definitivo.
+- Em temas jurídicos, médicos, financeiros ou de segurança, use linguagem condicional e recomende avaliação profissional apropriada.
+- Não afirme que doutrina, jurisprudência, pesquisa ou lei diz algo sem identificar uma fonte concreta presente no debate.
+- Não invente artigos, precedentes, citações ou fatos.
+- Se não houver evidência suficiente, diga isso claramente.`;
 
 // ── AI Provider Config ──
 const AI_API_KEY = process.env.OPENCODE_API_KEY || process.env.MINIMAX_API_KEY || "***";
@@ -81,6 +118,16 @@ db.exec(`
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     FOREIGN KEY (task_id) REFERENCES tasks(id)
   );
+  CREATE TABLE IF NOT EXISTS task_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    answer TEXT,
+    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    FOREIGN KEY (task_id) REFERENCES tasks(id)
+  );
   CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id INTEGER,
@@ -97,7 +144,26 @@ db.exec(`
     error TEXT,
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
   );
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
+
+// Keep the original records for old debates, but archive the oversized default catalog once.
+const catalogReduced = db.prepare("SELECT value FROM app_settings WHERE key = 'core_agent_catalog_v1'").get();
+const agentCount = db.prepare('SELECT COUNT(*) AS count FROM agents').get().count;
+if (!catalogReduced && agentCount >= 80) {
+  const placeholders = CORE_AGENT_NAMES.map(() => '?').join(',');
+  const reduceCatalog = db.transaction(() => {
+    db.prepare('UPDATE agents SET active = 0').run();
+    db.prepare(`UPDATE agents SET active = 1 WHERE name IN (${placeholders})`).run(...CORE_AGENT_NAMES);
+    db.prepare("INSERT INTO app_settings (key, value) VALUES ('core_agent_catalog_v1', datetime('now'))").run();
+  });
+  reduceCatalog();
+  const activeCount = db.prepare('SELECT COUNT(*) AS count FROM agents WHERE active = 1').get().count;
+  console.log(`[Catalog] Archived ${agentCount - activeCount} agents; ${activeCount} core agents remain active`);
+}
 
 // ── Running debate trackers ──
 const runningDebates = new Map();
@@ -237,8 +303,149 @@ function maskKey(key) {
 }
 
 app.get(`${BASE}/api/agents`, (req, res) => {
-  const agents = db.prepare('SELECT * FROM agents ORDER BY id ASC').all();
+  const includeArchived = req.query.include_archived === '1';
+  const agents = db.prepare(`SELECT * FROM agents ${includeArchived ? '' : 'WHERE active = 1'} ORDER BY id ASC`).all();
   res.json(agents.map(a => ({ ...a, api_key: maskKey(a.api_key) })));
+});
+
+const AGENT_CATEGORY_TERMS = {
+    'Ciência & Tecnologia': ['tecnologia', 'software', 'dados', 'digital', 'inteligencia', 'programacao', 'inovacao', 'ciencia'],
+    'Economia & Negócios': ['empresa', 'negocio', 'mercado', 'dinheiro', 'custo', 'venda', 'economia', 'investimento'],
+    'Psicologia & Comportamento': ['mente', 'emocao', 'comportamento', 'ansiedade', 'relacao', 'pessoa', 'equipe', 'motivacao'],
+    'Direito & Justiça': ['direito', 'lei', 'legal', 'justica', 'crime', 'contrato', 'processo', 'juridico'],
+    'Política': ['politica', 'governo', 'estado', 'publico', 'democracia', 'sociedade'],
+    'Educação & Pedagogia': ['educacao', 'ensino', 'escola', 'aluno', 'aprendizado', 'professor'],
+    'Meio Ambiente & Sustentabilidade': ['clima', 'ambiente', 'sustentavel', 'energia', 'carbono', 'ecologia'],
+    'Ética': ['etica', 'moral', 'dilema', 'correto', 'responsabilidade'],
+    'Epistemologia': ['evidencia', 'verdade', 'pesquisa', 'conhecimento', 'prova']
+};
+
+const TOPIC_STOP_WORDS = new Set(['como', 'qual', 'quais', 'para', 'uma', 'sobre', 'melhor', 'deve', 'pode', 'fazer', 'quero', 'preciso', 'esta', 'este', 'isso', 'mais', 'menos']);
+const normalizeSearchText = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function rankAgentsForTopic(topic, availableAgents) {
+  const normalizedTopic = normalizeSearchText(topic);
+  const topicWords = normalizedTopic.split(/[^a-z0-9]+/).filter(word => word.length >= 4 && !TOPIC_STOP_WORDS.has(word));
+
+  return availableAgents.map(agent => {
+    const searchable = normalizeSearchText(`${agent.name} ${agent.category || ''} ${agent.description || ''}`);
+    const searchableWords = new Set(searchable.split(/[^a-z0-9]+/).filter(Boolean));
+    let score = topicWords.reduce((total, word) => total + (searchableWords.has(word) ? 3 : 0), 0);
+    const terms = AGENT_CATEGORY_TERMS[agent.category] || [];
+    score += terms.reduce((total, term) => total + (normalizedTopic.includes(term) ? 4 : 0), 0);
+    if (agent.name === 'Empirista Cético') score += 2;
+    if (agent.name === 'Filósofo Socrático') score += 1;
+    return { agent, score };
+  }).sort((a, b) => b.score - a.score || a.agent.id - b.agent.id);
+}
+
+function suggestAgentsFallback(topic, availableAgents) {
+  const ranked = rankAgentsForTopic(topic, availableAgents);
+
+  const selected = [];
+  const categories = new Set();
+  for (const item of ranked) {
+    if (selected.length >= 4) break;
+    if (item.score > 0 && (!categories.has(item.agent.category) || selected.length < 2)) {
+      selected.push(item.agent);
+      categories.add(item.agent.category);
+    }
+  }
+  for (const item of ranked) {
+    if (selected.length >= 4) break;
+    if (!selected.some(agent => agent.id === item.agent.id)) selected.push(item.agent);
+  }
+  return selected;
+}
+
+function createOnDemandAgent(title, description, requested = {}) {
+  const compactTopic = title.replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(word => !TOPIC_STOP_WORDS.has(normalizeSearchText(word))).slice(0, 5).join(' ');
+  const requestedName = String(requested.name || '').replace(/[^\p{L}\p{N}\s&-]/gu, '').replace(/\s+/g, ' ').trim();
+  const name = (requestedName.length >= 3 ? requestedName : `Especialista em ${compactTopic || 'Tema Específico'}`).slice(0, 80);
+  const existing = db.prepare("SELECT * FROM agents WHERE active = 1 AND category = 'Especialistas sob demanda' AND lower(name) = lower(?) LIMIT 1").get(name);
+  if (existing) return { agent: existing, created: false };
+
+  const provider = db.prepare('SELECT api_url, api_key, model FROM agents WHERE active = 1 LIMIT 1').get() || {
+    api_url: AI_API_URL, api_key: AI_API_KEY, model: AI_MODEL
+  };
+  const specialty = String(requested.specialty || compactTopic || title).trim();
+  const agentDescription = `Especialista criado automaticamente para o tema: ${title}. ${description ? `Contexto: ${description}` : ''}`.slice(0, 1000);
+  const systemPrompt = `Você é um especialista em ${specialty}. Analise perguntas deste domínio com rigor técnico, linguagem clara e foco no contexto apresentado. Diferencie fatos, hipóteses e incertezas; não invente fontes, normas ou dados. Quando a decisão exigir informação atualizada ou avaliação profissional, declare essa limitação e indique exatamente o que deve ser verificado. Em debates, contribua com conhecimento específico sem extrapolar sua área.`;
+  const colors = ['#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6'];
+  const color = colors[db.prepare("SELECT COUNT(*) AS count FROM agents WHERE category = 'Especialistas sob demanda'").get().count % colors.length];
+  const result = db.prepare(
+    'INSERT INTO agents (name, model, api_url, api_key, system_prompt, color, avatar, voice, category, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(name, provider.model, provider.api_url, provider.api_key, systemPrompt, color, '✨', 'nova', 'Especialistas sob demanda', agentDescription);
+  const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(result.lastInsertRowid);
+  broadcast('agent_created', { ...agent, api_key: maskKey(agent.api_key) });
+  return { agent, created: true };
+}
+
+app.post(`${BASE}/api/agents/suggest`, async (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const description = String(req.body?.description || '').trim();
+  if (!/[\p{L}\p{N}]{2,}/u.test(title)) return res.status(400).json({ error: 'Informe um tema antes de usar o modo automático.' });
+
+  let availableAgents = db.prepare('SELECT * FROM agents WHERE active = 1 ORDER BY id').all();
+  const topic = `${title} ${description}`;
+  const createdAgents = [];
+  const addSpecialist = specialist => {
+    if (createdAgents.length >= 2) return null;
+    const result = createOnDemandAgent(title, description, specialist);
+    if (!availableAgents.some(agent => agent.id === result.agent.id)) availableAgents.push(result.agent);
+    if (result.created) createdAgents.push(result.agent);
+    return result.agent;
+  };
+  if (availableAgents.length === 0) addSpecialist({ specialty: title });
+
+  try {
+    const catalog = availableAgents.map(agent => ({
+      id: agent.id,
+      name: agent.name,
+      category: agent.category || 'Geral',
+      description: agent.description || ''
+    }));
+    const provider = availableAgents[0];
+    const response = await callAI(provider, [
+      {
+        role: 'system',
+        content: `Você seleciona equipes pequenas e complementares para debates. Escolha entre 3 e 5 agentes do catálogo fornecido. Priorize especialidade relevante, diversidade de perspectivas e capacidade crítica. Se nenhum agente dominar uma especialidade indispensável ao tema, liste no máximo 2 especialistas ausentes. Não invente IDs. Retorne somente JSON válido no formato {"agent_ids":[1,2,3],"missing_specialists":[{"name":"nome curto","specialty":"especialidade necessária"}],"reason":"explicação curta em português"}.`
+      },
+      {
+        role: 'user',
+        content: `Tema: ${title}\nContexto: ${description || 'Não informado'}\nCatálogo: ${JSON.stringify(catalog)}`
+      }
+    ], { maxTokens: 700, temperature: 0.1 });
+    const json = response.match(/\{[\s\S]*\}/)?.[0];
+    if (!json) throw new Error('Seleção automática inválida');
+    const parsed = JSON.parse(json);
+    const missingSpecialists = Array.isArray(parsed.missing_specialists) ? parsed.missing_specialists.slice(0, 2) : [];
+    const specialists = missingSpecialists.map(addSpecialist).filter(Boolean);
+    const requestedIds = [...new Set(Array.isArray(parsed.agent_ids) ? parsed.agent_ids.map(Number) : [])].slice(0, 5);
+    const selected = [...specialists, ...requestedIds.map(id => availableAgents.find(agent => agent.id === id)).filter(Boolean)]
+      .filter((agent, index, list) => list.findIndex(item => item.id === agent.id) === index)
+      .slice(0, 5);
+    if (selected.length < 3) throw new Error('A IA selecionou poucos agentes válidos');
+    res.json({
+      agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
+      reason: String(parsed.reason || 'Equipe selecionada pela relevância e diversidade de perspectivas.'),
+      source: 'ai',
+      created_agents: createdAgents.map(({ id, name }) => ({ id, name }))
+    });
+  } catch (error) {
+    console.error('[AgentSuggest] Using local fallback:', error.message);
+    const ranked = rankAgentsForTopic(topic, availableAgents);
+    if (!ranked.length || ranked[0].score < 3) addSpecialist({ specialty: title });
+    const selected = suggestAgentsFallback(topic, availableAgents);
+    res.json({
+      agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
+      reason: createdAgents.length
+        ? `Não havia especialista suficiente para o tema. ${createdAgents.map(agent => agent.name).join(' e ')} foi criado e incluído na equipe.`
+        : 'Equipe selecionada localmente conforme o tema e a diversidade de especialidades.',
+      source: 'fallback',
+      created_agents: createdAgents.map(({ id, name }) => ({ id, name }))
+    });
+  }
 });
 
 app.post(`${BASE}/api/agents`, (req, res) => {
@@ -299,6 +506,65 @@ app.get(`${BASE}/api/agents/:id/agents.md`, (req, res) => {
 });
 
 // ── API: Tasks ──
+function fallbackClarifyingQuestions() {
+  return [
+    { question: 'Qual resultado você espera deste debate?', options: ['Um plano de ação prático', 'Comparar diferentes perspectivas', 'Identificar riscos e causas', 'Tomar uma decisão'] },
+    { question: 'Qual aspecto deve receber mais atenção?', options: ['Ações imediatas', 'Impactos e riscos', 'Dados e evidências', 'Contexto pessoal ou profissional'] },
+    { question: 'Qual horizonte de tempo é mais importante?', options: ['Hoje ou nesta semana', 'Próximos 30 dias', 'Longo prazo', 'Sem prazo específico'] },
+    { question: 'Como você prefere receber o resultado?', options: ['Passo a passo priorizado', 'Recomendação direta', 'Prós e contras', 'Perguntas para reflexão'] }
+  ];
+}
+
+async function generateClarifyingQuestions(task, agents) {
+  const agent = agents[0];
+  if (!agent) return fallbackClarifyingQuestions();
+
+  const agentNames = agents.map(a => a.name).join(', ');
+  const chatMessages = [
+    {
+      role: 'system',
+      content: `Você cria perguntas de esclarecimento para melhorar debates entre agentes de IA.
+Gere exatamente 4 perguntas curtas e objetivas em português do Brasil.
+Cada pergunta deve coletar uma informação que mude materialmente a qualidade da resposta.
+Cada pergunta deve ter entre 3 e 5 opções curtas, mutuamente exclusivas e específicas ao tema.
+Nunca presuma que a situação descrita aconteceu ou que o usuário praticou determinada conduta.
+Uma pergunta deve esclarecer se o caso é hipotético, está acontecendo agora ou já aconteceu, quando isso for relevante.
+Em temas jurídicos, priorize jurisdição, cronologia objetiva, continuidade da ameaça, provas e fase do caso.
+Em temas médicos, financeiros ou de segurança, priorize urgência, contexto objetivo e limites de risco.
+Inclua opções como "Não sei informar" quando a ausência da informação for plausível.
+Evite perguntas tendenciosas, conclusões embutidas e alternativas que induzam uma resposta favorável.
+Não inclua a opção "Outro"; a interface adicionará essa opção.
+Não responda ao tema e não use markdown.
+Retorne somente JSON válido neste formato: [{"question":"...","options":["...","..."]}]`
+    },
+    {
+      role: 'user',
+      content: `Tema: ${task.title}\nContexto: ${task.description || 'Não informado'}\nAgentes participantes: ${agentNames}`
+    }
+  ];
+
+  try {
+    const raw = (await callAI(agent, chatMessages, { maxTokens: 8000 })).trim();
+    const start = raw.indexOf('[');
+    const end = raw.lastIndexOf(']');
+    if (start < 0 || end <= start) throw new Error('JSON de perguntas não encontrado');
+    const parsed = JSON.parse(raw.slice(start, end + 1));
+    const questions = parsed
+      .filter(item => item && typeof item.question === 'string' && Array.isArray(item.options))
+      .map(item => ({
+        question: item.question.trim(),
+        options: item.options.filter(option => typeof option === 'string' && option.trim()).map(option => option.trim()).slice(0, 5)
+      }))
+      .filter(item => item.question && item.options.length >= 3)
+      .slice(0, 4);
+    if (questions.length !== 4) throw new Error('Quantidade de perguntas inválida');
+    return questions;
+  } catch (err) {
+    console.error('[Questions] Falling back to default questions:', err.message);
+    return fallbackClarifyingQuestions();
+  }
+}
+
 app.get(`${BASE}/api/tasks`, (req, res) => {
   const { status, search } = req.query;
   let query = 'SELECT * FROM tasks WHERE 1=1';
@@ -314,19 +580,83 @@ app.get(`${BASE}/api/tasks`, (req, res) => {
   res.json(result);
 });
 
-app.post(`${BASE}/api/tasks`, (req, res) => {
+app.post(`${BASE}/api/tasks`, async (req, res) => {
   const { title, description, agent_ids, rounds } = req.body;
   if (!title) return res.status(400).json({ error: 'title required' });
+  if (!/[\p{L}\p{N}]{2,}/u.test(title.trim())) return res.status(400).json({ error: 'use a meaningful title' });
   const r = rounds || DEFAULT_ROUNDS;
-  const result = db.prepare('INSERT INTO tasks (title, description, rounds) VALUES (?, ?, ?)').run(title, description || '', r);
-  const taskId = result.lastInsertRowid;
   const agents = agent_ids && agent_ids.length > 0 ? agent_ids : db.prepare('SELECT id FROM agents WHERE active = 1').all().map(a => a.id);
+  if (agents.length === 0) return res.status(400).json({ error: 'at least one agent is required' });
+  const selectedAgents = db.prepare(`SELECT * FROM agents WHERE active = 1 AND id IN (${agents.map(() => '?').join(',')}) ORDER BY id`).all(...agents);
+  if (selectedAgents.length === 0) return res.status(400).json({ error: 'no active agents selected' });
+
+  const result = db.prepare("INSERT INTO tasks (title, description, status, rounds) VALUES (?, ?, 'clarifying', ?)").run(title.trim(), description || '', r);
+  const taskId = result.lastInsertRowid;
   const insertTA = db.prepare('INSERT OR IGNORE INTO task_agents (task_id, agent_id) VALUES (?, ?)');
-  for (const aid of agents) { insertTA.run(taskId, aid); }
-  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  for (const agent of selectedAgents) { insertTA.run(taskId, agent.id); }
   const taggedAgents = db.prepare('SELECT a.id, a.name, a.color, a.avatar FROM agents a JOIN task_agents ta ON a.id = ta.agent_id WHERE ta.task_id = ?').all(taskId);
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  const questions = await generateClarifyingQuestions(task, selectedAgents);
+  const insertQuestion = db.prepare('INSERT INTO task_questions (task_id, position, question, options_json) VALUES (?, ?, ?, ?)');
+  const insertQuestions = db.transaction(items => {
+    items.forEach((item, index) => insertQuestion.run(taskId, index + 1, item.question, JSON.stringify(item.options)));
+  });
+  insertQuestions(questions);
+
   broadcast('task_created', { ...task, agents: taggedAgents });
-  res.json({ ...task, agents: taggedAgents });
+  res.json({ ...task, agents: taggedAgents, questions });
+});
+
+app.get(`${BASE}/api/tasks/:taskId/questions`, (req, res) => {
+  const questions = db.prepare('SELECT id, position, question, options_json, answer FROM task_questions WHERE task_id = ? ORDER BY position').all(req.params.taskId);
+  res.json(questions.map(item => ({ ...item, options: JSON.parse(item.options_json), options_json: undefined })));
+});
+
+app.post(`${BASE}/api/tasks/:taskId/questions/answers`, (req, res) => {
+  const taskId = parseInt(req.params.taskId);
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  if (!task) return res.status(404).json({ error: 'task not found' });
+  if (task.status !== 'clarifying') return res.status(409).json({ error: 'task is not awaiting clarification' });
+
+  const questions = db.prepare('SELECT * FROM task_questions WHERE task_id = ? ORDER BY position').all(taskId);
+  const answers = Array.isArray(req.body.answers) ? req.body.answers : [];
+  if (questions.length === 0 || answers.length !== questions.length) {
+    return res.status(400).json({ error: 'answer every question' });
+  }
+
+  const answerMap = new Map(answers.map(item => [parseInt(item.question_id), item]));
+  const normalized = [];
+  for (const question of questions) {
+    const submitted = answerMap.get(question.id);
+    if (!submitted || typeof submitted.option !== 'string') return res.status(400).json({ error: 'answer every question' });
+    const options = JSON.parse(question.options_json);
+    let answer = submitted.option.trim();
+    if (answer === 'Outro') answer = String(submitted.other_text || '').trim();
+    else if (!options.includes(answer)) return res.status(400).json({ error: 'invalid answer option' });
+    if (!answer) return res.status(400).json({ error: 'provide the custom answer' });
+    normalized.push({ question, answer });
+  }
+
+  const saveAnswers = db.transaction(items => {
+    const update = db.prepare('UPDATE task_questions SET answer = ? WHERE id = ?');
+    for (const item of items) update.run(item.answer, item.question.id);
+  });
+  saveAnswers(normalized);
+
+  const initialRequest = (task.description || '').trim() || task.title;
+  const clarification = normalized.map(item => `- ${item.question.question}: ${item.answer}`).join('\n');
+  const content = `${initialRequest}\n\nRespostas de esclarecimento:\n${clarification}`;
+  const messageResult = db.prepare(
+    'INSERT INTO messages (task_id, round, author, author_type, agent_id, content, color) VALUES (?, 0, ?, ?, NULL, ?, ?)'
+  ).run(taskId, 'Junior', 'user', content, '#8b5cf6');
+  const message = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageResult.lastInsertRowid);
+  db.prepare("UPDATE tasks SET status = 'debating', updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(taskId);
+  const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  const taggedAgents = db.prepare('SELECT a.id, a.name, a.color, a.avatar FROM agents a JOIN task_agents ta ON a.id = ta.agent_id WHERE ta.task_id = ?').all(taskId);
+  broadcast('message_created', message);
+  broadcast('task_updated', { ...updated, agents: taggedAgents });
+  res.json({ ...updated, agents: taggedAgents });
+  startDebate(taskId);
 });
 
 app.patch(`${BASE}/api/tasks/:id`, (req, res) => {
@@ -349,6 +679,7 @@ app.delete(`${BASE}/api/tasks/:id`, (req, res) => {
   }
   db.prepare('DELETE FROM messages WHERE task_id = ?').run(req.params.id);
   db.prepare('DELETE FROM conclusions WHERE task_id = ?').run(req.params.id);
+  db.prepare('DELETE FROM task_questions WHERE task_id = ?').run(req.params.id);
   db.prepare('DELETE FROM task_agents WHERE task_id = ?').run(req.params.id);
   db.prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
   broadcast('task_deleted', { id: parseInt(req.params.id) });
@@ -389,6 +720,9 @@ app.post(`${BASE}/api/tasks/:taskId/messages`, (req, res) => {
   if (!task) return res.status(404).json({ error: 'task not found' });
 
   const type = author_type || 'user';
+  if (type === 'user' && task.status === 'clarifying') {
+    return res.status(409).json({ error: 'answer the clarification questions first' });
+  }
   const msgColor = color || '#8b5cf6';
   const msgRound = round || 0;
   const msgAgentId = agent_id || null;
@@ -441,7 +775,7 @@ app.post(`${BASE}/api/tasks/:taskId/conclude`, async (req, res) => {
   }
 
   const chatMessages = [
-    { role: 'system', content: 'Você é um mediador imparcial e analista de debates. Leia o debate abaixo e escreva uma conclusão estruturada em português do Brasil:\n\n1. **Resumo das posições** — cite nominalmente cada participante e sua tese principal (2-3 frases)\n2. **Pontos de convergência** — onde houve acordo ou parcial acordo\n3. **Pontos de divergência** — os desacordos centrais e seus fundamentos\n4. **Síntese final** — qual posição se mostrou mais bem fundamentada e por quê\n\nSeja objetivo, cite artigos de lei quando mencionados no debate, e não invente informações.' },
+    { role: 'system', content: CONCLUSION_SYSTEM_PROMPT },
     { role: 'user', content: `Analise o seguinte debate e escreva uma conclusão geral sintetizada:\n\n${transcript}` }
   ];
 
@@ -461,7 +795,8 @@ app.post(`${BASE}/api/tasks/:taskId/conclude`, async (req, res) => {
   broadcast('agent_typing', { task_id: parseInt(req.params.taskId), agent_id: null, agent_name: '📋 Síntese', round: 'conclusão' });
 
   try {
-    const response = await callAI(agent, chatMessages, { maxTokens: 3000 });
+    const response = (await callAI(agent, chatMessages, { maxTokens: 8000 })).trim();
+    if (!response) throw new Error('O provedor de IA retornou uma síntese vazia');
     const result = db.prepare(
       'INSERT INTO conclusions (task_id, agent_id, author, content, color) VALUES (?, ?, ?, ?, ?)'
     ).run(req.params.taskId, null, '📋 Síntese Geral', response, '#22c55e');
@@ -925,23 +1260,25 @@ async function startDebate(taskId) {
         // Get other agents' names
         const allAgentNames = agents.map(a => a.name);
         const otherNames = allAgentNames.filter(n => n !== agent.name).join(' e ');
-        const agentIndex = agents.indexOf(agent);
-        const stance = agentIndex === 0 ? 'discordar se necessário, apresentar contra-argumentos' : 'buscar pontos diferentes, questionar premissas';
-
         // System prompt — natural dialogue, not formal debate
         let systemContent = `${agent.system_prompt}
 
 Você está tendo uma conversa natural com ${otherNames} sobre o tema "${task.title}". O usuário se chama Junior e acompanha a conversa.
 
-POSICIONAMENTO: Seu papel é ${stance}. NÃO concorde automaticamente com o que o outro disse. Questione, traga nuances, apresente outro ângulo.
+OBJETIVO DA INTERAÇÃO ${round}:
+${round === 1
+  ? '- Faça uma análise inicial independente. Identifique a informação decisiva, aplique sua especialidade e ofereça uma orientação prática.'
+  : `- Examine criticamente o que ${whoSaid} disse. Concorde quando houver fundamento e corrija apenas o que estiver incompleto, impreciso ou sem evidência.`}
 
 REGRAS OBRIGATÓRIAS:
-- SUA FALA DEVE TER NO MÁXIMO 2 FRASES. Direto e curto. Se passar de 2, FALHOU.
-- Fale como gente conversando, NÃO como relatório.
-- Chame os outros pelo nome: ${otherNames} e Junior.
-- PROIBIDO: títulos, bullet points, listas, markdown, parágrafos longos.
-- Responda APENAS em português do Brasil. NUNCA use caracteres de outros idiomas.
-- Não use palavras em espanhol, inglês ou qualquer outro idioma.`;
+- Escreva entre 60 e 120 palavras, em texto corrido e sem títulos.
+- Diferencie fatos informados, hipóteses e suposições. Nunca trate uma pergunta como confissão.
+- Responda ao problema do usuário; não se limite a repetir ou encenar seu personagem.
+- Não force discordância e não ataque outros participantes.
+- Em temas jurídicos, médicos, financeiros ou de segurança, não dê veredito ou garantia. Explique limites e indique ajuda profissional apropriada.
+- Só mencione lei, jurisprudência, pesquisa ou citação se puder identificar a fonte concreta. Não invente referências.
+- Não diga que representa, atende ou possui relação profissional com o usuário.
+- Responda apenas em português do Brasil.`;
 
         if (isLastTurn) {
           systemContent += `\n\nEsta é sua última fala. Feche o raciocínio de forma natural, como quem encerra uma conversa.`;
@@ -957,29 +1294,29 @@ REGRAS OBRIGATÓRIAS:
         if (round === 1 && totalRounds === 1) {
           chatMessages.push({
             role: 'user',
-            content: `Você é ${agent.name}. Dê sua opinião sobre o tema de forma natural, como se estivesse conversando com um colega. Português do Brasil.`
+            content: `Você é ${agent.name}. Analise o caso com cautela, explicite limites e apresente uma orientação prática. Português do Brasil.`
           });
         } else if (round === 1) {
           chatMessages.push({
             role: 'user',
-            content: `Você é ${agent.name}. Abra a conversa dando sua visão sobre o tema de forma natural. Português do Brasil.`
+            content: `Você é ${agent.name}. Faça sua análise inicial independente, sem presumir fatos não informados. Português do Brasil.`
           });
         } else if (isLastTurn) {
           chatMessages.push({
             role: 'user',
-            content: `Você é ${agent.name}. Responda ao que ${whoSaid} falou e encerre sua participação de forma natural. Português do Brasil.`
+            content: `Você é ${agent.name}. Avalie o argumento de ${whoSaid}, corrija imprecisões e encerre com um próximo passo útil. Português do Brasil.`
           });
         } else {
           chatMessages.push({
             role: 'user',
-            content: `Você é ${agent.name}. Responda ao que ${whoSaid} falou de forma natural, como uma conversa. Português do Brasil.`
+            content: `Você é ${agent.name}. Avalie o argumento de ${whoSaid} e acrescente apenas informação relevante. Português do Brasil.`
           });
         }
 
         try {
           // Stream tokens and broadcast partial content
           let fullResponse = '';
-          for await (const token of callAIStream(agent, chatMessages, { maxTokens: 2000 })) {
+          for await (const token of callAIStream(agent, chatMessages, { maxTokens: 4000 })) {
             fullResponse += token;
             broadcast('agent_stream', {
               task_id: taskId,
@@ -994,6 +1331,7 @@ REGRAS OBRIGATÓRIAS:
 
           // Sanitize: remove CJK/foreign characters only
           fullResponse = fullResponse.replace(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0600-\u06FF\u3000-\u303F\uFF00-\uFFEF]/g, "").replace(/\s{2,}/g, " ").trim();
+          if (!fullResponse) throw new Error('O provedor de IA retornou uma resposta vazia');
 
           const result = db.prepare(
             'INSERT INTO messages (task_id, round, author, author_type, agent_id, content, color) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -1042,13 +1380,14 @@ REGRAS OBRIGATÓRIAS:
         }
 
         const chatMessages = [
-          { role: 'system', content: 'Você é um mediador imparcial e analista de debates. Leia o debate abaixo e escreva uma conclusão estruturada em português do Brasil:\n\n1. **Resumo das posições** — cite nominalmente cada participante e sua tese principal (2-3 frases)\n2. **Pontos de convergência** — onde houve acordo ou parcial acordo\n3. **Pontos de divergência** — os desacordos centrais e seus fundamentos\n4. **Síntese final** — qual posição se mostrou mais bem fundamentada e por quê\n\nSeja objetivo, cite artigos de lei quando mencionados no debate, e não invente informações.' },
+          { role: 'system', content: CONCLUSION_SYSTEM_PROMPT },
           { role: 'user', content: `Analise o seguinte debate e escreva uma conclusão geral sintetizada:\n\n${transcript}` }
         ];
 
         const agent = db.prepare(`SELECT a.* FROM agents a JOIN task_agents ta ON a.id = ta.agent_id WHERE ta.task_id = ? AND a.active = 1 LIMIT 1`).get(taskId);
         if (agent) {
-          const response = await callAI(agent, chatMessages);
+          const response = (await callAI(agent, chatMessages, { maxTokens: 8000 })).trim();
+          if (!response) throw new Error('O provedor de IA retornou uma síntese vazia');
           const result = db.prepare('INSERT INTO conclusions (task_id, agent_id, author, content, color) VALUES (?, ?, ?, ?, ?)').run(taskId, null, '📋 Síntese Geral', response, '#22c55e');
           const conclusion = db.prepare('SELECT * FROM conclusions WHERE id = ?').get(result.lastInsertRowid);
           broadcast('conclusion_created', conclusion);
