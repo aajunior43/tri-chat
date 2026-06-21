@@ -308,10 +308,7 @@ app.get(`${BASE}/api/agents`, (req, res) => {
   res.json(agents.map(a => ({ ...a, api_key: maskKey(a.api_key) })));
 });
 
-function suggestAgentsFallback(topic, availableAgents) {
-  const normalizedTopic = topic.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const topicWords = normalizedTopic.split(/[^a-z0-9]+/).filter(word => word.length >= 4);
-  const categoryTerms = {
+const AGENT_CATEGORY_TERMS = {
     'Ciência & Tecnologia': ['tecnologia', 'software', 'dados', 'digital', 'inteligencia', 'programacao', 'inovacao', 'ciencia'],
     'Economia & Negócios': ['empresa', 'negocio', 'mercado', 'dinheiro', 'custo', 'venda', 'economia', 'investimento'],
     'Psicologia & Comportamento': ['mente', 'emocao', 'comportamento', 'ansiedade', 'relacao', 'pessoa', 'equipe', 'motivacao'],
@@ -321,18 +318,29 @@ function suggestAgentsFallback(topic, availableAgents) {
     'Meio Ambiente & Sustentabilidade': ['clima', 'ambiente', 'sustentavel', 'energia', 'carbono', 'ecologia'],
     'Ética': ['etica', 'moral', 'dilema', 'correto', 'responsabilidade'],
     'Epistemologia': ['evidencia', 'verdade', 'pesquisa', 'conhecimento', 'prova']
-  };
+};
 
-  const ranked = availableAgents.map(agent => {
-    const searchable = `${agent.name} ${agent.category || ''} ${agent.description || ''}`
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    let score = topicWords.reduce((total, word) => total + (searchable.includes(word) ? 3 : 0), 0);
-    const terms = categoryTerms[agent.category] || [];
+const TOPIC_STOP_WORDS = new Set(['como', 'qual', 'quais', 'para', 'uma', 'sobre', 'melhor', 'deve', 'pode', 'fazer', 'quero', 'preciso', 'esta', 'este', 'isso', 'mais', 'menos']);
+const normalizeSearchText = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function rankAgentsForTopic(topic, availableAgents) {
+  const normalizedTopic = normalizeSearchText(topic);
+  const topicWords = normalizedTopic.split(/[^a-z0-9]+/).filter(word => word.length >= 4 && !TOPIC_STOP_WORDS.has(word));
+
+  return availableAgents.map(agent => {
+    const searchable = normalizeSearchText(`${agent.name} ${agent.category || ''} ${agent.description || ''}`);
+    const searchableWords = new Set(searchable.split(/[^a-z0-9]+/).filter(Boolean));
+    let score = topicWords.reduce((total, word) => total + (searchableWords.has(word) ? 3 : 0), 0);
+    const terms = AGENT_CATEGORY_TERMS[agent.category] || [];
     score += terms.reduce((total, term) => total + (normalizedTopic.includes(term) ? 4 : 0), 0);
     if (agent.name === 'Empirista Cético') score += 2;
     if (agent.name === 'Filósofo Socrático') score += 1;
     return { agent, score };
   }).sort((a, b) => b.score - a.score || a.agent.id - b.agent.id);
+}
+
+function suggestAgentsFallback(topic, availableAgents) {
+  const ranked = rankAgentsForTopic(topic, availableAgents);
 
   const selected = [];
   const categories = new Set();
@@ -350,14 +358,45 @@ function suggestAgentsFallback(topic, availableAgents) {
   return selected;
 }
 
+function createOnDemandAgent(title, description, requested = {}) {
+  const compactTopic = title.replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(word => !TOPIC_STOP_WORDS.has(normalizeSearchText(word))).slice(0, 5).join(' ');
+  const requestedName = String(requested.name || '').replace(/[^\p{L}\p{N}\s&-]/gu, '').replace(/\s+/g, ' ').trim();
+  const name = (requestedName.length >= 3 ? requestedName : `Especialista em ${compactTopic || 'Tema Específico'}`).slice(0, 80);
+  const existing = db.prepare("SELECT * FROM agents WHERE active = 1 AND category = 'Especialistas sob demanda' AND lower(name) = lower(?) LIMIT 1").get(name);
+  if (existing) return { agent: existing, created: false };
+
+  const provider = db.prepare('SELECT api_url, api_key, model FROM agents WHERE active = 1 LIMIT 1').get() || {
+    api_url: AI_API_URL, api_key: AI_API_KEY, model: AI_MODEL
+  };
+  const specialty = String(requested.specialty || compactTopic || title).trim();
+  const agentDescription = `Especialista criado automaticamente para o tema: ${title}. ${description ? `Contexto: ${description}` : ''}`.slice(0, 1000);
+  const systemPrompt = `Você é um especialista em ${specialty}. Analise perguntas deste domínio com rigor técnico, linguagem clara e foco no contexto apresentado. Diferencie fatos, hipóteses e incertezas; não invente fontes, normas ou dados. Quando a decisão exigir informação atualizada ou avaliação profissional, declare essa limitação e indique exatamente o que deve ser verificado. Em debates, contribua com conhecimento específico sem extrapolar sua área.`;
+  const colors = ['#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6'];
+  const color = colors[db.prepare("SELECT COUNT(*) AS count FROM agents WHERE category = 'Especialistas sob demanda'").get().count % colors.length];
+  const result = db.prepare(
+    'INSERT INTO agents (name, model, api_url, api_key, system_prompt, color, avatar, voice, category, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(name, provider.model, provider.api_url, provider.api_key, systemPrompt, color, '✨', 'nova', 'Especialistas sob demanda', agentDescription);
+  const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(result.lastInsertRowid);
+  broadcast('agent_created', { ...agent, api_key: maskKey(agent.api_key) });
+  return { agent, created: true };
+}
+
 app.post(`${BASE}/api/agents/suggest`, async (req, res) => {
   const title = String(req.body?.title || '').trim();
   const description = String(req.body?.description || '').trim();
   if (!/[\p{L}\p{N}]{2,}/u.test(title)) return res.status(400).json({ error: 'Informe um tema antes de usar o modo automático.' });
 
-  const availableAgents = db.prepare('SELECT * FROM agents WHERE active = 1 ORDER BY id').all();
-  if (availableAgents.length === 0) return res.status(400).json({ error: 'Nenhum agente ativo disponível.' });
-  const fallback = () => suggestAgentsFallback(`${title} ${description}`, availableAgents);
+  let availableAgents = db.prepare('SELECT * FROM agents WHERE active = 1 ORDER BY id').all();
+  const topic = `${title} ${description}`;
+  const createdAgents = [];
+  const addSpecialist = specialist => {
+    if (createdAgents.length >= 2) return null;
+    const result = createOnDemandAgent(title, description, specialist);
+    if (!availableAgents.some(agent => agent.id === result.agent.id)) availableAgents.push(result.agent);
+    if (result.created) createdAgents.push(result.agent);
+    return result.agent;
+  };
+  if (availableAgents.length === 0) addSpecialist({ specialty: title });
 
   try {
     const catalog = availableAgents.map(agent => ({
@@ -370,7 +409,7 @@ app.post(`${BASE}/api/agents/suggest`, async (req, res) => {
     const response = await callAI(provider, [
       {
         role: 'system',
-        content: `Você seleciona equipes pequenas e complementares para debates. Escolha entre 3 e 5 agentes do catálogo fornecido. Priorize especialidade relevante, diversidade de perspectivas e capacidade crítica. Não invente IDs. Retorne somente JSON válido no formato {"agent_ids":[1,2,3],"reason":"explicação curta em português"}.`
+        content: `Você seleciona equipes pequenas e complementares para debates. Escolha entre 3 e 5 agentes do catálogo fornecido. Priorize especialidade relevante, diversidade de perspectivas e capacidade crítica. Se nenhum agente dominar uma especialidade indispensável ao tema, liste no máximo 2 especialistas ausentes. Não invente IDs. Retorne somente JSON válido no formato {"agent_ids":[1,2,3],"missing_specialists":[{"name":"nome curto","specialty":"especialidade necessária"}],"reason":"explicação curta em português"}.`
       },
       {
         role: 'user',
@@ -380,21 +419,31 @@ app.post(`${BASE}/api/agents/suggest`, async (req, res) => {
     const json = response.match(/\{[\s\S]*\}/)?.[0];
     if (!json) throw new Error('Seleção automática inválida');
     const parsed = JSON.parse(json);
+    const missingSpecialists = Array.isArray(parsed.missing_specialists) ? parsed.missing_specialists.slice(0, 2) : [];
+    const specialists = missingSpecialists.map(addSpecialist).filter(Boolean);
     const requestedIds = [...new Set(Array.isArray(parsed.agent_ids) ? parsed.agent_ids.map(Number) : [])].slice(0, 5);
-    const selected = requestedIds.map(id => availableAgents.find(agent => agent.id === id)).filter(Boolean);
+    const selected = [...specialists, ...requestedIds.map(id => availableAgents.find(agent => agent.id === id)).filter(Boolean)]
+      .filter((agent, index, list) => list.findIndex(item => item.id === agent.id) === index)
+      .slice(0, 5);
     if (selected.length < 3) throw new Error('A IA selecionou poucos agentes válidos');
     res.json({
       agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
       reason: String(parsed.reason || 'Equipe selecionada pela relevância e diversidade de perspectivas.'),
-      source: 'ai'
+      source: 'ai',
+      created_agents: createdAgents.map(({ id, name }) => ({ id, name }))
     });
   } catch (error) {
     console.error('[AgentSuggest] Using local fallback:', error.message);
-    const selected = fallback();
+    const ranked = rankAgentsForTopic(topic, availableAgents);
+    if (!ranked.length || ranked[0].score < 3) addSpecialist({ specialty: title });
+    const selected = suggestAgentsFallback(topic, availableAgents);
     res.json({
       agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
-      reason: 'Equipe selecionada localmente conforme o tema e a diversidade de especialidades.',
-      source: 'fallback'
+      reason: createdAgents.length
+        ? `Não havia especialista suficiente para o tema. ${createdAgents.map(agent => agent.name).join(' e ')} foi criado e incluído na equipe.`
+        : 'Equipe selecionada localmente conforme o tema e a diversidade de especialidades.',
+      source: 'fallback',
+      created_agents: createdAgents.map(({ id, name }) => ({ id, name }))
     });
   }
 });

@@ -2391,17 +2391,39 @@ async function selectAgentsAutomatically(button) {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Não foi possível escolher os agentes');
+    const returnedAgents = Array.isArray(data.agents) ? data.agents : [];
+    returnedAgents.forEach(agent => {
+      if (!agents.some(existing => existing.id === agent.id)) agents.push({ ...agent, active: 1, model: 'especialista sob demanda' });
+    });
+    const newAgents = returnedAgents.filter(agent => !document.querySelector(`#agentCheckList input[value="${agent.id}"]`));
+    if (newAgents.length) {
+      const list = document.getElementById('agentCheckList');
+      const section = document.createElement('div');
+      section.className = 'modal-category-section';
+      section.innerHTML = `<div class="modal-category-header expanded">
+        <span class="modal-category-icon">✨</span>
+        <span class="modal-category-name">Criados para este tema</span>
+        <span class="modal-category-count">${newAgents.length}</span>
+      </div><div class="modal-category-content expanded">${newAgents.map(agent => `
+        <label class="agent-check">
+          <input type="checkbox" name="agent" value="${agent.id}" data-agent-name="${esc(agent.name.toLowerCase())}" onchange="updateAgentSelection(true)">
+          <div class="check-avatar" style="background:${agent.color}">${esc(agent.avatar || '✨')}</div>
+          <div><div class="check-name">${esc(agent.name)}</div><div class="check-model">Especialista sob demanda</div></div>
+        </label>`).join('')}</div>`;
+      list.prepend(section);
+    }
     const selectedIds = new Set((data.agents || []).map(agent => Number(agent.id)));
     document.querySelectorAll('#agentCheckList input[type="checkbox"]').forEach(input => {
       input.checked = selectedIds.has(Number(input.value));
     });
     document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
     button.classList.add('active');
-    note.textContent = `${data.source === 'ai' ? 'Seleção por IA' : 'Seleção local'}: ${data.reason}`;
+    const creationLabel = data.created_agents?.length ? ` Novos: ${data.created_agents.map(agent => agent.name).join(', ')}.` : '';
+    note.textContent = `${data.source === 'ai' ? 'Seleção por IA' : 'Seleção local'}: ${data.reason}${creationLabel}`;
     note.classList.add('visible');
     updateAgentSelection();
     button.classList.add('active');
-    showToast(`${selectedIds.size} agentes escolhidos para este tema.`, 'success');
+    showToast(data.created_agents?.length ? `${data.created_agents.length} especialista criado e equipe selecionada.` : `${selectedIds.size} agentes escolhidos para este tema.`, 'success');
   } catch (error) {
     showToast(error.message, 'error');
   } finally {
