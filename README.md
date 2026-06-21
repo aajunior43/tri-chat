@@ -79,8 +79,9 @@ Crie agentes com diferentes personalidades:
 2. Escolha o título e descrição
 3. Selecione os agentes que participarão
 4. Defina o número de rodadas
-5. Envie a pergunta inicial
-6. Assista o debate acontecer em tempo real!
+5. Responda às quatro perguntas de múltipla escolha geradas para o tema
+6. Clique em "Iniciar debate com estas respostas"
+7. Assista o debate acontecer em tempo real!
 
 ### 4. Gerenciar Debates
 
