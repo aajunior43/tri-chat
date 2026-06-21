@@ -862,6 +862,93 @@
       color: var(--success);
     }
 
+    /* ── Loading Skeletons ── */
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton {
+      background: linear-gradient(90deg, rgba(30,30,64,0.3) 25%, rgba(50,50,100,0.3) 50%, rgba(30,30,64,0.3) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+    .skeleton-msg {
+      padding: 14px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .skeleton-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .skeleton-lines {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .skeleton-line {
+      height: 12px;
+      border-radius: 4px;
+      width: 100%;
+    }
+    .skeleton-line.short { width: 40%; }
+    .skeleton-line.medium { width: 70%; }
+
+    /* ── Message Search ── */
+    .msg-search-wrap {
+      display: none;
+      margin-bottom: 10px;
+      gap: 6px;
+      align-items: center;
+    }
+    .msg-search-wrap.visible { display: flex; }
+    .msg-search-wrap input {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      outline: none;
+      font-family: inherit;
+    }
+    .msg-search-wrap input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(139,92,246,0.2);
+    }
+    .msg-search-wrap .search-count {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .msg-search-wrap .close-search {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    .msg-search-wrap .close-search:hover { background: rgba(255,255,255,0.05); }
+    .message.highlight {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 10px;
+    }
+    .mark-match {
+      background: rgba(250,204,21,0.3);
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
     /* ── Footer ── */
     .footer {
       margin-top: 40px;
@@ -955,15 +1042,25 @@
     <button class="back-btn" onclick="goBack()">← Voltar para debates</button>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
       <div id="taskHeader"></div>
-      <button class="btn btn-secondary btn-sm" onclick="exportPDF()" style="margin-left:auto;font-size:0.75rem;" title="Exportar debate">📥 Exportar</button>
-      <button class="btn btn-secondary btn-sm" onclick="generatePodcast()" id="podcastBtn" style="font-size:0.75rem;" title="Gerar áudio podcast">🎙️ Podcast</button>
-      <button class="btn btn-danger btn-sm" id="stopBtn" onclick="cancelDebate()" style="font-size:0.75rem;display:none;" title="Parar debate em andamento">⏹ Parar</button>
-      <button class="btn btn-danger btn-sm" onclick="deleteTask()" style="font-size:0.75rem;">🗑️</button>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+        <button class="btn btn-secondary btn-sm" onclick="searchShortcut()" style="font-size:0.75rem;" title="Buscar mensagens (/)">🔍 Buscar</button>
+        <button class="btn btn-secondary btn-sm" onclick="copyTranscript()" style="font-size:0.75rem;" title="Copiar transcrição">📄 Copiar</button>
+        <button class="btn btn-secondary btn-sm" onclick="shareLink()" style="font-size:0.75rem;" title="Compartilhar link">🔗 Compartilhar</button>
+        <button class="btn btn-secondary btn-sm" onclick="exportPDF()" style="font-size:0.75rem;" title="Exportar debate como .txt">📥 Exportar</button>
+        <button class="btn btn-secondary btn-sm" onclick="generatePodcast()" id="podcastBtn" style="font-size:0.75rem;" title="Gerar áudio podcast">🎙️ Podcast</button>
+        <button class="btn btn-danger btn-sm" id="stopBtn" onclick="cancelDebate()" style="font-size:0.75rem;display:none;" title="Parar debate em andamento">⏹ Parar</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteTask()" style="font-size:0.75rem;">🗑️</button>
+      </div>
     </div>
     <div id="typingArea"></div>
     <div id="progressArea" style="display:none;">
       <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressFill"></div></div>
       <div class="progress-text" id="progressText"></div>
+    </div>
+    <div class="msg-search-wrap" id="msgSearchWrap">
+      <input type="text" id="msgSearchInput" placeholder="Buscar mensagens..." oninput="searchMessages()">
+      <span class="search-count" id="searchCount"></span>
+      <button class="close-search" onclick="toggleSearch()" title="Fechar busca">✕</button>
     </div>
     <div id="concludeBtn" style="display:none;">
       <button class="btn btn-primary" onclick="generateConclusion()" style="width:100%;padding:14px;font-size:1rem;margin:12px 0;">
@@ -1512,6 +1609,7 @@ function statusLabel(s) {
 // ── Task Detail ──
 async function openTask(id) {
   currentTask = { id };
+  history.replaceState(null, '', '?task=' + id);
   document.getElementById('listView').classList.add('hidden');
   document.getElementById('agentsView').classList.add('hidden');
   document.getElementById('tabTasks').classList.add('active');
@@ -1615,10 +1713,11 @@ async function loadTaskDetail(id) {
 }
 
 async function loadTaskMessages(id) {
+  const area = document.getElementById('messagesArea');
+  showSkeleton(area, 4);
   try {
     const r = await fetch(`${BASE}/api/tasks/${id}/messages?token=${getToken()}`);
     const messages = await r.json();
-    const area = document.getElementById('messagesArea');
 
     const agentMap = {};
     agents.forEach(a => { agentMap[a.id] = a; });
@@ -1709,6 +1808,7 @@ function appendMessage(m) {
 function goBack() {
   currentTask = null;
   typingAgent = null;
+  history.replaceState(null, '', window.location.pathname);
   document.getElementById('typingArea').innerHTML = '';
   document.getElementById('taskView').classList.remove('active');
   document.getElementById('listView').classList.remove('hidden');
@@ -1973,7 +2073,101 @@ function copyMessage(text, btn) {
   });
 }
 
-// ── TTS (OpenAI) ──
+// ── Loading Skeletons ──
+function showSkeleton(area, count) {
+  if (!area) return;
+  let html = '';
+  for (let i = 0; i < count; i++) {
+    html += `<div class="skeleton skeleton-msg">
+      <div class="skeleton skeleton-avatar"></div>
+      <div class="skeleton-lines">
+        <div class="skeleton skeleton-line medium"></div>
+        <div class="skeleton skeleton-line"></div>
+        <div class="skeleton skeleton-line short"></div>
+      </div>
+    </div>`;
+  }
+  area.innerHTML = html;
+}
+
+// ── Message Search ──
+function toggleSearch() {
+  const wrap = document.getElementById('msgSearchWrap');
+  const input = document.getElementById('msgSearchInput');
+  if (!wrap) return;
+  const visible = wrap.classList.toggle('visible');
+  if (visible) { input.focus(); input.select(); }
+  else { input.value = ''; searchMessages(); }
+}
+function searchShortcut() { toggleSearch(); }
+function searchMessages() {
+  const q = (document.getElementById('msgSearchInput')?.value || '').trim().toLowerCase();
+  const msgs = document.querySelectorAll('#messagesArea .message');
+  const countEl = document.getElementById('searchCount');
+  let matchCount = 0;
+  msgs.forEach(msg => {
+    const text = msg.textContent?.toLowerCase() || '';
+    const match = !q || text.includes(q);
+    msg.style.display = match ? '' : 'none';
+    msg.classList.toggle('highlight', match && q.length > 0);
+    if (match && q) {
+      // Highlight matching text
+      const bubble = msg.querySelector('.msg-bubble');
+      if (bubble) {
+        const orig = bubble.getAttribute('data-orig') || bubble.innerHTML;
+        if (!bubble.getAttribute('data-orig')) bubble.setAttribute('data-orig', orig);
+        const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        bubble.innerHTML = orig.replace(re, m => `<span class="mark-match">${m}</span>`);
+      }
+      matchCount++;
+    } else {
+      const bubble = msg.querySelector('.msg-bubble');
+      if (bubble && bubble.getAttribute('data-orig')) {
+        bubble.innerHTML = bubble.getAttribute('data-orig');
+      }
+    }
+  });
+  if (countEl) countEl.textContent = q ? matchCount + ' de ' + msgs.length : '';
+}
+
+// ── Copy Transcript ──
+function copyTranscript() {
+  if (!currentTask) return;
+  const msgs = document.querySelectorAll('#messagesArea .message');
+  let text = `Jr Conversation — ${currentTask.title || 'Debate'}\n${'═'.repeat(40)}\n\n`;
+  msgs.forEach(msg => {
+    const author = msg.querySelector('.msg-author')?.textContent || '';
+    const time = msg.querySelector('.msg-time')?.textContent || '';
+    const bubble = msg.querySelector('.msg-bubble')?.textContent || '';
+    if (author) text += `[${time}] ${author}:\n${bubble}\n\n`;
+  });
+  // Conclusions
+  const conclusions = document.querySelectorAll('#conclusionArea .conclusion-box');
+  if (conclusions.length > 0) {
+    text += `${'═'.repeat(40)}\nCONCLUSÕES\n${'═'.repeat(40)}\n\n`;
+    conclusions.forEach(c => {
+      const a = c.querySelector('.author')?.textContent || '';
+      const ct = c.querySelector('.content')?.textContent || '';
+      text += `${a}:\n${ct}\n\n`;
+    });
+  }
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('Transcrição copiada!', 'success');
+  }).catch(() => {
+    showToast('Erro ao copiar transcrição', 'error');
+  });
+}
+
+// ── Share Link ──
+function shareLink() {
+  if (!currentTask) return;
+  const url = window.location.origin + window.location.pathname + '?task=' + currentTask.id;
+  navigator.clipboard.writeText(url).then(() => {
+    showToast('Link copiado!', 'success');
+  }).catch(() => {
+    showToast('Erro ao copiar link', 'error');
+  });
+}
 async function playTTS(btn, msgId, agentId) {
   const player = document.getElementById(`tts-${msgId}`);
   if (!player) return;
@@ -2195,7 +2389,10 @@ async function generateAgentWithAI() {
 }
 
 // ── Keyboard ──
-document.getElementById('msgInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+document.getElementById('msgInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage(); }
+});
 document.getElementById('msgInput').addEventListener('input', function() { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 120) + 'px'; });
 document.getElementById('commentInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendComment(); } });
 document.getElementById('newTaskModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideNewTaskModal(); });
@@ -2203,9 +2400,19 @@ document.getElementById('agentModal').addEventListener('click', (e) => { if (e.t
 document.getElementById('aiCreatorModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hideAICreatorModal(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (document.getElementById('msgSearchWrap')?.classList.contains('visible')) {
+      toggleSearch(); e.preventDefault(); return;
+    }
     if (!document.getElementById('aiCreatorModal').classList.contains('hidden')) hideAICreatorModal();
     if (!document.getElementById('agentModal').classList.contains('hidden')) hideAgentModal();
     if (!document.getElementById('newTaskModal').classList.contains('hidden')) hideNewTaskModal();
+  }
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
+    const tag = e.target?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && document.getElementById('msgSearchInput')) {
+      e.preventDefault();
+      toggleSearch();
+    }
   }
 });
 
@@ -2222,6 +2429,10 @@ setInterval(() => {
 loadAgents();
 loadTasks();
 connectSSE();
+
+// Open shared task from URL
+const taskParam = new URLSearchParams(window.location.search).get('task');
+if (taskParam) openTask(taskParam);
 </script>
 
 <div class="footer">
