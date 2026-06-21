@@ -1147,6 +1147,56 @@
     .modal { border-radius: 18px; background: rgba(18,24,36,.98); }
     .modal h2 { color: var(--text-primary); letter-spacing: -.02em; }
     .empty-state { border: 1px dashed var(--border); border-radius: 16px; background: rgba(18,24,36,.28); }
+    .dashboard-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: rgba(18,24,36,.58);
+    }
+    .stat-value { display: block; font-size: 1.25rem; font-weight: 700; letter-spacing: -.04em; }
+    .stat-label { display: block; margin-top: 2px; color: var(--text-muted); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+    .task-card-top { display: flex; align-items: flex-start; gap: 14px; }
+    .task-card-copy { flex: 1; min-width: 0; }
+    .task-card-arrow { color: var(--text-muted); font-size: 1.1rem; transition: transform .2s, color .2s; }
+    .task-card:hover .task-card-arrow { color: var(--accent); transform: translateX(3px); }
+    .task-meta > span:not(.badge):not(.agent-tag) { color: var(--text-muted); font-size: .72rem; }
+    .task-form-section { margin-bottom: 16px; }
+    .task-form-section > label { color: var(--text-primary); }
+    .field-hint { display: flex; justify-content: space-between; gap: 12px; margin: -8px 2px 12px; color: var(--text-muted); font-size: .7rem; }
+    .team-presets { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+    .preset-btn {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(255,255,255,.025);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: .72rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s;
+    }
+    .preset-btn:hover, .preset-btn.active { border-color: var(--accent); color: var(--text-primary); background: var(--accent-glow); }
+    .selection-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 11px;
+      margin: 8px 0 2px;
+      border-radius: 9px;
+      background: rgba(95,125,247,.08);
+      color: var(--text-secondary);
+      font-size: .75rem;
+    }
+    .selection-summary strong { color: var(--text-primary); }
+    .empty-action { margin-top: 16px; }
 
     @media (max-width: 720px) {
       .header { min-height: 64px; padding: 0 16px; }
@@ -1160,6 +1210,7 @@
       .view-heading h2 { font-size: 1.25rem; }
       .view-heading p { display: none; }
       .toolbar { flex-direction: column; gap: 2px; }
+      .dashboard-stats { grid-template-columns: repeat(2, 1fr); }
       .task-card { padding: 17px 18px; }
       .agent-grid, .category-grid { grid-template-columns: 1fr; }
       .task-topbar { flex-direction: column; }
@@ -1202,7 +1253,7 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <div class="tabs">
-    <div class="tab active" id="tabTasks" onclick="switchTab('tasks')">💬 Tarefas</div>
+    <div class="tab active" id="tabTasks" onclick="switchTab('tasks')">💬 Debates</div>
     <div class="tab" id="tabAgents" onclick="switchTab('agents')">🤖 Agentes</div>
   </div>
 
@@ -1224,8 +1275,14 @@
       <div><h2>Seus debates</h2><p>Reúna diferentes perspectivas em uma única conversa.</p></div>
       <button class="btn btn-primary btn-sm" onclick="showNewTaskModal()">+ Novo Debate</button>
     </div>
+    <div class="dashboard-stats" id="dashboardStats" aria-label="Resumo dos debates">
+      <div class="stat-card"><span class="stat-value">–</span><span class="stat-label">Debates</span></div>
+      <div class="stat-card"><span class="stat-value">–</span><span class="stat-label">Em andamento</span></div>
+      <div class="stat-card"><span class="stat-value">–</span><span class="stat-label">Finalizados</span></div>
+      <div class="stat-card"><span class="stat-value">–</span><span class="stat-label">Agentes ativos</span></div>
+    </div>
     <div class="toolbar">
-      <input id="searchInput" placeholder="Buscar debates..." style="flex:1;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:0.85rem;outline:none;font-family:inherit;" oninput="loadTasks()">
+      <input id="searchInput" placeholder="Buscar debates..." style="flex:1;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:0.85rem;outline:none;font-family:inherit;" oninput="scheduleTaskLoad()">
       <select id="statusFilter" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:0.85rem;outline:none;font-family:inherit;cursor:pointer;" onchange="loadTasks()">
         <option value="">Todos</option>
         <option value="open">Abertos</option>
@@ -1302,20 +1359,34 @@
   <div class="modal-overlay" id="newTaskModal">
     <div class="modal">
       <h2>🤖 Novo Debate</h2>
-      <label>Título *</label>
-      <input id="taskTitle" placeholder="Qual é o tema do debate?">
-      <label>Descrição / Contexto</label>
-      <textarea id="taskDesc" placeholder="Detalhes, restrições, exemplos..." rows="3"></textarea>
-      <label>Interações por agente</label>
-      <select id="taskRounds">
-        <option value="1">1 interação</option>
-        <option value="2">2 interações</option>
-        <option value="3" selected>3 interações</option>
-        <option value="5">5 interações</option>
-      </select>
-      <label>Selecione os agentes</label>
-      <input type="text" id="agentSearchInput" class="agent-search-input" placeholder="🔍 Buscar agente por nome..." oninput="filterAgentsInModal()">
-      <div class="agent-check-list" id="agentCheckList"></div>
+      <div class="task-form-section">
+        <label>1. Defina o tema *</label>
+        <input id="taskTitle" maxlength="120" placeholder="Ex.: Como reduzir custos sem perder qualidade?" oninput="updateTaskFormSummary()">
+        <label>Contexto</label>
+        <textarea id="taskDesc" maxlength="1200" placeholder="Inclua objetivo, restrições e informações relevantes..." rows="3" oninput="updateTaskFormSummary()"></textarea>
+        <div class="field-hint"><span>Quanto melhor o contexto, melhores as perguntas iniciais.</span><span id="taskDescCount">0/1200</span></div>
+      </div>
+      <div class="task-form-section">
+        <label>2. Escolha uma equipe</label>
+        <div class="team-presets">
+          <button type="button" class="preset-btn" onclick="selectAgentPreset('balanced', this)">⚖️ Equilibrada</button>
+          <button type="button" class="preset-btn" onclick="selectAgentPreset('technical', this)">🔬 Técnica</button>
+          <button type="button" class="preset-btn" onclick="selectAgentPreset('human', this)">🧠 Humana</button>
+          <button type="button" class="preset-btn" onclick="selectAgentPreset('clear', this)">Limpar</button>
+        </div>
+        <input type="text" id="agentSearchInput" class="agent-search-input" placeholder="Buscar agente por nome..." oninput="filterAgentsInModal()">
+        <div class="agent-check-list" id="agentCheckList"></div>
+      </div>
+      <div class="task-form-section">
+        <label>3. Defina a profundidade</label>
+        <select id="taskRounds" onchange="updateAgentSelection()">
+          <option value="1">Rápido · 1 interação por agente</option>
+          <option value="2">Objetivo · 2 interações por agente</option>
+          <option value="3" selected>Completo · 3 interações por agente</option>
+          <option value="5">Profundo · 5 interações por agente</option>
+        </select>
+        <div class="selection-summary" id="selectionSummary"><span><strong>0</strong> agentes selecionados</span><span>0 respostas previstas</span></div>
+      </div>
       <div class="modal-actions">
         <button class="btn btn-secondary" onclick="hideNewTaskModal()">Cancelar</button>
         <button class="btn btn-primary" id="createTaskBtn" onclick="createTask()">Criar Debate</button>
@@ -1454,6 +1525,8 @@ const BASE = '/tri-chat';
 const COLORS = ['#22c55e','#3b82f6','#f472b6','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#14b8a6','#f97316','#a855f7','#e11d48','#84cc16'];
 let currentTask = null;
 let agents = [];
+let dashboardTasks = [];
+let taskSearchTimer = null;
 let typingAgent = null;
 let currentQuestions = [];
 
@@ -1604,6 +1677,7 @@ async function loadAgents() {
     if (r.status === 401) { window.location.href = `${BASE}/login`; return; }
     agents = await r.json();
     renderAgents();
+    renderDashboardStats(dashboardTasks);
   } catch(e) { console.error(e); }
 }
 
@@ -1784,6 +1858,11 @@ async function toggleAgent(id, currentActive) {
 }
 
 // ── Tasks ──
+function scheduleTaskLoad() {
+  clearTimeout(taskSearchTimer);
+  taskSearchTimer = setTimeout(loadTasks, 250);
+}
+
 async function loadTasks() {
   try {
     const search = document.getElementById('searchInput')?.value || '';
@@ -1791,27 +1870,52 @@ async function loadTasks() {
     let url = `${BASE}/api/tasks?token=${getToken()}`;
     if (search) url += `&search=${encodeURIComponent(search)}`;
     if (status) url += `&status=${encodeURIComponent(status)}`;
-    const r = await fetch(url);
+    const [r, allTasksResponse] = await Promise.all([
+      fetch(url),
+      fetch(`${BASE}/api/tasks?token=${getToken()}`)
+    ]);
     if (r.status === 401) { window.location.href = `${BASE}/login`; return; }
     const tasks = await r.json();
+    const allTasks = await allTasksResponse.json();
+    renderDashboardStats(allTasks);
     const container = document.getElementById('taskList');
     if (tasks.length === 0) {
-      container.innerHTML = '<div class="empty-state"><div class="emoji">💬</div><p>Nenhuma tarefa ainda. Crie a primeira!</p></div>';
+      const hasFilters = Boolean(search || status);
+      container.innerHTML = `<div class="empty-state"><div class="emoji">${hasFilters ? '🔎' : '💬'}</div><p>${hasFilters ? 'Nenhum debate corresponde aos filtros.' : 'Nenhum debate ainda. Crie o primeiro!'}</p>${hasFilters ? '<button class="btn btn-secondary btn-sm empty-action" onclick="clearTaskFilters()">Limpar filtros</button>' : '<button class="btn btn-primary btn-sm empty-action" onclick="showNewTaskModal()">Criar primeiro debate</button>'}</div>`;
       return;
     }
     container.innerHTML = tasks.map(t => `
       <div class="task-card glass-card" data-status="${t.status}" onclick="openTask(${t.id})">
-        <h3>${esc(t.title)}</h3>
-        ${t.description ? `<p>${esc(t.description).substring(0,100)}</p>` : ''}
+        <div class="task-card-top"><div class="task-card-copy">
+          <h3>${esc(t.title)}</h3>
+          ${t.description ? `<p>${esc(t.description).substring(0,120)}${t.description.length > 120 ? '…' : ''}</p>` : ''}
+        </div><span class="task-card-arrow" aria-hidden="true">→</span></div>
         <div class="task-meta">
           <span class="badge badge-${t.status}">${statusLabel(t.status)}</span>
-          <span>${t.rounds} rod.</span>
+          <span>${t.rounds} interações</span>
+          <span>${(t.agents||[]).length} agentes</span>
           <span>${new Date(t.created_at).toLocaleDateString('pt-BR')}</span>
           ${(t.agents||[]).map(a => `<span class="agent-tag" style="background:${a.color}">${esc(a.name)}</span>`).join('')}
         </div>
       </div>
     `).join('');
   } catch(e) { console.error(e); }
+}
+
+function renderDashboardStats(tasks) {
+  const stats = document.getElementById('dashboardStats');
+  if (!stats || !Array.isArray(tasks)) return;
+  dashboardTasks = tasks;
+  const ongoing = tasks.filter(t => !['closed', 'concluded'].includes(t.status)).length;
+  const finished = tasks.filter(t => ['closed', 'concluded'].includes(t.status)).length;
+  const values = [tasks.length, ongoing, finished, agents.filter(a => a.active).length];
+  stats.querySelectorAll('.stat-value').forEach((el, index) => { el.textContent = values[index] ?? 0; });
+}
+
+function clearTaskFilters() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('statusFilter').value = '';
+  loadTasks();
 }
 
 function statusLabel(s) {
@@ -2114,8 +2218,8 @@ function goBack() {
 }
 
 // ── Create Task ──
-function showNewTaskModal() {
-  loadAgents();
+async function showNewTaskModal() {
+  await loadAgents();
   const list = document.getElementById('agentCheckList');
   if (agents.filter(a => a.active).length === 0) {
     list.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;">Nenhum agente ativo. Configure agentes na aba "Agentes" primeiro.</p>';
@@ -2148,7 +2252,7 @@ function showNewTaskModal() {
           <div class="modal-category-content ${isExpanded ? 'expanded' : ''}">
             ${catAgents.map(a => `
               <label class="agent-check">
-                <input type="checkbox" name="agent" value="${a.id}" data-agent-name="${esc(a.name.toLowerCase())}">
+                <input type="checkbox" name="agent" value="${a.id}" data-agent-name="${esc(a.name.toLowerCase())}" onchange="updateAgentSelection()">
                 <div class="check-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
                 <div>
                   <div class="check-name">${esc(a.name)}</div>
@@ -2169,7 +2273,9 @@ function showNewTaskModal() {
   document.getElementById('taskTitle').value = '';
   document.getElementById('taskDesc').value = '';
   document.getElementById('taskRounds').value = '3';
+  document.getElementById('taskDescCount').textContent = '0/1200';
   document.getElementById('newTaskModal').classList.add('active');
+  selectAgentPreset('balanced', document.querySelector('.preset-btn'));
   document.getElementById('taskTitle').focus();
 }
 
@@ -2218,6 +2324,44 @@ function filterAgentsInModal() {
       }
     }
   });
+}
+
+const AGENT_PRESETS = {
+  balanced: ['Filósofo Socrático', 'Empirista Cético', 'Economista Comportamental', 'Defensor de Direitos Humanos'],
+  technical: ['Cientista de Dados', 'Engenheiro de IA', 'Empirista Cético', 'Economista Keynesiano'],
+  human: ['Terapeuta Cognitivo-Comportamental', 'Neurocientista', 'Pedagogo Freiriano', 'Historiador Crítico']
+};
+
+function selectAgentPreset(preset, button) {
+  const selectedNames = new Set(AGENT_PRESETS[preset] || []);
+  document.querySelectorAll('#agentCheckList input[type="checkbox"]').forEach(input => {
+    const agent = agents.find(a => a.id === Number(input.value));
+    input.checked = selectedNames.has(agent?.name);
+  });
+  document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
+  if (preset !== 'clear' && button) button.classList.add('active');
+  updateAgentSelection();
+}
+
+function updateAgentSelection() {
+  const checked = [...document.querySelectorAll('#agentCheckList input[type="checkbox"]:checked')];
+  const count = checked.length;
+  const rounds = Number(document.getElementById('taskRounds')?.value || 0);
+  const summary = document.getElementById('selectionSummary');
+  if (summary) summary.innerHTML = `<span><strong>${count}</strong> ${count === 1 ? 'agente selecionado' : 'agentes selecionados'}</span><span>${count * rounds} respostas previstas</span>`;
+  const checkedNames = new Set(checked.map(input => agents.find(a => a.id === Number(input.value))?.name));
+  document.querySelectorAll('.preset-btn').forEach((btn, index) => {
+    const key = ['balanced', 'technical', 'human'][index];
+    const preset = AGENT_PRESETS[key] || [];
+    btn.classList.toggle('active', preset.length === checkedNames.size && preset.every(name => checkedNames.has(name)));
+  });
+}
+
+function updateTaskFormSummary() {
+  const title = document.getElementById('taskTitle');
+  const description = document.getElementById('taskDesc');
+  document.getElementById('taskDescCount').textContent = `${description.value.length}/1200`;
+  if (title.value.trim()) title.style.borderColor = '';
 }
 
 async function createTask() {
