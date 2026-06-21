@@ -1183,6 +1183,24 @@
       transition: all .2s;
     }
     .preset-btn:hover, .preset-btn.active { border-color: var(--accent); color: var(--text-primary); background: var(--accent-glow); }
+    .preset-btn-auto {
+      border-color: rgba(139,124,246,.45);
+      color: #d8d3ff;
+      background: linear-gradient(135deg, rgba(139,124,246,.15), rgba(95,125,247,.1));
+    }
+    .preset-btn:disabled { opacity: .6; cursor: wait; }
+    .auto-selection-note {
+      display: none;
+      margin: -2px 0 10px;
+      padding: 9px 11px;
+      border-left: 2px solid var(--accent);
+      border-radius: 0 8px 8px 0;
+      background: var(--accent-glow);
+      color: var(--text-secondary);
+      font-size: .72rem;
+      line-height: 1.45;
+    }
+    .auto-selection-note.visible { display: block; }
     .selection-summary {
       display: flex;
       align-items: center;
@@ -1369,11 +1387,13 @@
       <div class="task-form-section">
         <label>2. Escolha uma equipe</label>
         <div class="team-presets">
-          <button type="button" class="preset-btn" onclick="selectAgentPreset('balanced', this)">⚖️ Equilibrada</button>
-          <button type="button" class="preset-btn" onclick="selectAgentPreset('technical', this)">🔬 Técnica</button>
-          <button type="button" class="preset-btn" onclick="selectAgentPreset('human', this)">🧠 Humana</button>
+          <button type="button" class="preset-btn preset-btn-auto" id="autoSelectBtn" onclick="selectAgentsAutomatically(this)">✨ Escolher automaticamente</button>
+          <button type="button" class="preset-btn" data-preset="balanced" onclick="selectAgentPreset('balanced', this)">⚖️ Equilibrada</button>
+          <button type="button" class="preset-btn" data-preset="technical" onclick="selectAgentPreset('technical', this)">🔬 Técnica</button>
+          <button type="button" class="preset-btn" data-preset="human" onclick="selectAgentPreset('human', this)">🧠 Humana</button>
           <button type="button" class="preset-btn" onclick="selectAgentPreset('clear', this)">Limpar</button>
         </div>
+        <div class="auto-selection-note" id="autoSelectionNote"></div>
         <input type="text" id="agentSearchInput" class="agent-search-input" placeholder="Buscar agente por nome..." oninput="filterAgentsInModal()">
         <div class="agent-check-list" id="agentCheckList"></div>
       </div>
@@ -2252,7 +2272,7 @@ async function showNewTaskModal() {
           <div class="modal-category-content ${isExpanded ? 'expanded' : ''}">
             ${catAgents.map(a => `
               <label class="agent-check">
-                <input type="checkbox" name="agent" value="${a.id}" data-agent-name="${esc(a.name.toLowerCase())}" onchange="updateAgentSelection()">
+                <input type="checkbox" name="agent" value="${a.id}" data-agent-name="${esc(a.name.toLowerCase())}" onchange="updateAgentSelection(true)">
                 <div class="check-avatar" style="background:${a.color}">${esc(a.avatar || a.name.charAt(0))}</div>
                 <div>
                   <div class="check-name">${esc(a.name)}</div>
@@ -2274,8 +2294,10 @@ async function showNewTaskModal() {
   document.getElementById('taskDesc').value = '';
   document.getElementById('taskRounds').value = '3';
   document.getElementById('taskDescCount').textContent = '0/1200';
+  document.getElementById('autoSelectionNote').classList.remove('visible');
+  document.getElementById('autoSelectionNote').textContent = '';
   document.getElementById('newTaskModal').classList.add('active');
-  selectAgentPreset('balanced', document.querySelector('.preset-btn'));
+  selectAgentPreset('balanced', document.querySelector('[data-preset="balanced"]'));
   document.getElementById('taskTitle').focus();
 }
 
@@ -2340,21 +2362,69 @@ function selectAgentPreset(preset, button) {
   });
   document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
   if (preset !== 'clear' && button) button.classList.add('active');
+  const note = document.getElementById('autoSelectionNote');
+  note.classList.remove('visible');
+  note.textContent = '';
   updateAgentSelection();
 }
 
-function updateAgentSelection() {
+async function selectAgentsAutomatically(button) {
+  const title = document.getElementById('taskTitle').value.trim();
+  const description = document.getElementById('taskDesc').value.trim();
+  if (!/[A-Za-zÀ-ÿ0-9]{2}/.test(title)) {
+    document.getElementById('taskTitle').focus();
+    document.getElementById('taskTitle').style.borderColor = '#ef4444';
+    showToast('Informe o tema para a IA escolher a equipe.', 'warning');
+    return;
+  }
+
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Analisando tema...';
+  const note = document.getElementById('autoSelectionNote');
+  note.classList.remove('visible');
+  try {
+    const response = await fetch(`${BASE}/api/agents/suggest`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ title, description })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Não foi possível escolher os agentes');
+    const selectedIds = new Set((data.agents || []).map(agent => Number(agent.id)));
+    document.querySelectorAll('#agentCheckList input[type="checkbox"]').forEach(input => {
+      input.checked = selectedIds.has(Number(input.value));
+    });
+    document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
+    button.classList.add('active');
+    note.textContent = `${data.source === 'ai' ? 'Seleção por IA' : 'Seleção local'}: ${data.reason}`;
+    note.classList.add('visible');
+    updateAgentSelection();
+    button.classList.add('active');
+    showToast(`${selectedIds.size} agentes escolhidos para este tema.`, 'success');
+  } catch (error) {
+    showToast(error.message, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
+function updateAgentSelection(manualChange = false) {
   const checked = [...document.querySelectorAll('#agentCheckList input[type="checkbox"]:checked')];
   const count = checked.length;
   const rounds = Number(document.getElementById('taskRounds')?.value || 0);
   const summary = document.getElementById('selectionSummary');
   if (summary) summary.innerHTML = `<span><strong>${count}</strong> ${count === 1 ? 'agente selecionado' : 'agentes selecionados'}</span><span>${count * rounds} respostas previstas</span>`;
   const checkedNames = new Set(checked.map(input => agents.find(a => a.id === Number(input.value))?.name));
-  document.querySelectorAll('.preset-btn').forEach((btn, index) => {
-    const key = ['balanced', 'technical', 'human'][index];
-    const preset = AGENT_PRESETS[key] || [];
+  document.querySelectorAll('.preset-btn[data-preset]').forEach(btn => {
+    const preset = AGENT_PRESETS[btn.dataset.preset] || [];
     btn.classList.toggle('active', preset.length === checkedNames.size && preset.every(name => checkedNames.has(name)));
   });
+  if (manualChange) {
+    document.getElementById('autoSelectBtn')?.classList.remove('active');
+    document.getElementById('autoSelectionNote')?.classList.remove('visible');
+  }
 }
 
 function updateTaskFormSummary() {

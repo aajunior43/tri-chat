@@ -308,6 +308,97 @@ app.get(`${BASE}/api/agents`, (req, res) => {
   res.json(agents.map(a => ({ ...a, api_key: maskKey(a.api_key) })));
 });
 
+function suggestAgentsFallback(topic, availableAgents) {
+  const normalizedTopic = topic.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const topicWords = normalizedTopic.split(/[^a-z0-9]+/).filter(word => word.length >= 4);
+  const categoryTerms = {
+    'Ciência & Tecnologia': ['tecnologia', 'software', 'dados', 'digital', 'inteligencia', 'programacao', 'inovacao', 'ciencia'],
+    'Economia & Negócios': ['empresa', 'negocio', 'mercado', 'dinheiro', 'custo', 'venda', 'economia', 'investimento'],
+    'Psicologia & Comportamento': ['mente', 'emocao', 'comportamento', 'ansiedade', 'relacao', 'pessoa', 'equipe', 'motivacao'],
+    'Direito & Justiça': ['direito', 'lei', 'legal', 'justica', 'crime', 'contrato', 'processo', 'juridico'],
+    'Política': ['politica', 'governo', 'estado', 'publico', 'democracia', 'sociedade'],
+    'Educação & Pedagogia': ['educacao', 'ensino', 'escola', 'aluno', 'aprendizado', 'professor'],
+    'Meio Ambiente & Sustentabilidade': ['clima', 'ambiente', 'sustentavel', 'energia', 'carbono', 'ecologia'],
+    'Ética': ['etica', 'moral', 'dilema', 'correto', 'responsabilidade'],
+    'Epistemologia': ['evidencia', 'verdade', 'pesquisa', 'conhecimento', 'prova']
+  };
+
+  const ranked = availableAgents.map(agent => {
+    const searchable = `${agent.name} ${agent.category || ''} ${agent.description || ''}`
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    let score = topicWords.reduce((total, word) => total + (searchable.includes(word) ? 3 : 0), 0);
+    const terms = categoryTerms[agent.category] || [];
+    score += terms.reduce((total, term) => total + (normalizedTopic.includes(term) ? 4 : 0), 0);
+    if (agent.name === 'Empirista Cético') score += 2;
+    if (agent.name === 'Filósofo Socrático') score += 1;
+    return { agent, score };
+  }).sort((a, b) => b.score - a.score || a.agent.id - b.agent.id);
+
+  const selected = [];
+  const categories = new Set();
+  for (const item of ranked) {
+    if (selected.length >= 4) break;
+    if (item.score > 0 && (!categories.has(item.agent.category) || selected.length < 2)) {
+      selected.push(item.agent);
+      categories.add(item.agent.category);
+    }
+  }
+  for (const item of ranked) {
+    if (selected.length >= 4) break;
+    if (!selected.some(agent => agent.id === item.agent.id)) selected.push(item.agent);
+  }
+  return selected;
+}
+
+app.post(`${BASE}/api/agents/suggest`, async (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const description = String(req.body?.description || '').trim();
+  if (!/[\p{L}\p{N}]{2,}/u.test(title)) return res.status(400).json({ error: 'Informe um tema antes de usar o modo automático.' });
+
+  const availableAgents = db.prepare('SELECT * FROM agents WHERE active = 1 ORDER BY id').all();
+  if (availableAgents.length === 0) return res.status(400).json({ error: 'Nenhum agente ativo disponível.' });
+  const fallback = () => suggestAgentsFallback(`${title} ${description}`, availableAgents);
+
+  try {
+    const catalog = availableAgents.map(agent => ({
+      id: agent.id,
+      name: agent.name,
+      category: agent.category || 'Geral',
+      description: agent.description || ''
+    }));
+    const provider = availableAgents[0];
+    const response = await callAI(provider, [
+      {
+        role: 'system',
+        content: `Você seleciona equipes pequenas e complementares para debates. Escolha entre 3 e 5 agentes do catálogo fornecido. Priorize especialidade relevante, diversidade de perspectivas e capacidade crítica. Não invente IDs. Retorne somente JSON válido no formato {"agent_ids":[1,2,3],"reason":"explicação curta em português"}.`
+      },
+      {
+        role: 'user',
+        content: `Tema: ${title}\nContexto: ${description || 'Não informado'}\nCatálogo: ${JSON.stringify(catalog)}`
+      }
+    ], { maxTokens: 700, temperature: 0.1 });
+    const json = response.match(/\{[\s\S]*\}/)?.[0];
+    if (!json) throw new Error('Seleção automática inválida');
+    const parsed = JSON.parse(json);
+    const requestedIds = [...new Set(Array.isArray(parsed.agent_ids) ? parsed.agent_ids.map(Number) : [])].slice(0, 5);
+    const selected = requestedIds.map(id => availableAgents.find(agent => agent.id === id)).filter(Boolean);
+    if (selected.length < 3) throw new Error('A IA selecionou poucos agentes válidos');
+    res.json({
+      agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
+      reason: String(parsed.reason || 'Equipe selecionada pela relevância e diversidade de perspectivas.'),
+      source: 'ai'
+    });
+  } catch (error) {
+    console.error('[AgentSuggest] Using local fallback:', error.message);
+    const selected = fallback();
+    res.json({
+      agents: selected.map(({ id, name, category, color, avatar, description }) => ({ id, name, category, color, avatar, description })),
+      reason: 'Equipe selecionada localmente conforme o tema e a diversidade de especialidades.',
+      source: 'fallback'
+    });
+  }
+});
+
 app.post(`${BASE}/api/agents`, (req, res) => {
   const { name, system_prompt, color, avatar, voice, category, description } = req.body;
   if (!name) return res.status(400).json({ error: 'name required' });
